@@ -190,7 +190,9 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 		if state.Stage == "conflict" {
 			return nil, fmt.Errorf("%w: email rejected by Auth", errSeedConflict)
 		}
-		if state.Stage != "waiting" {
+		// A start response can be lost after SMTP accepted the challenge. In that
+		// case the saved mailbox baseline lets us resume without sending it again.
+		if state.Stage != "starting" && state.Stage != "waiting" {
 			return nil, errors.New("registration checkpoint requires owner inspection: " + state.Stage)
 		}
 		code, err := box.awaitCode(ctx, e, "registration", state.Previous, state.StartedAt)
