@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"golang.org/x/crypto/bcrypt"
 	"io"
 	"net"
 	"net/http"
@@ -21,11 +22,13 @@ import (
 )
 
 type seedState struct {
-	Email     string   `json:"email"`
-	Status    string   `json:"status"`
-	Stage     string   `json:"stage"`
-	Principal string   `json:"principal,omitempty"`
-	Previous  []string `json:"previous_messages,omitempty"`
+	Email            string    `json:"email"`
+	Status           string    `json:"status"`
+	PasswordVerifier []byte    `json:"password_verifier"`
+	StartedAt        time.Time `json:"started_at"`
+	Stage            string    `json:"stage"`
+	Principal        string    `json:"principal,omitempty"`
+	Previous         []string  `json:"previous_messages,omitempty"`
 }
 
 func seed(ctx context.Context, v values, in io.Reader) (any, error) {
@@ -77,6 +80,9 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 	if existing {
 		if json.Unmarshal(b, &state) != nil || state.Email != e || state.Status != desired {
 			return nil, errors.New("seed key conflicts with existing inputs or state")
+		}
+		if bcrypt.CompareHashAndPassword(state.PasswordVerifier, []byte(password)) != nil {
+			return nil, errors.New("seed credential conflicts with the original request")
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, errors.New("unable to read seed state")
@@ -131,18 +137,31 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 			}
 			state.Email = e
 			state.Status = desired
+			state.PasswordVerifier, err = bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
+			if err != nil {
+				return nil, errors.New("invalid password input")
+			}
+			emailDigest := sha256.Sum256([]byte(target.GatewayURL + "\x00" + e))
+			reservation := filepath.Join(root, hex.EncodeToString(emailDigest[:])+".principal")
+			if err = privateOutput(reservation, []byte(opID)); err != nil {
+				owned, readErr := os.ReadFile(reservation)
+				if readErr != nil || string(owned) != opID {
+					return nil, errors.New("email already reserved by another seed key")
+				}
+			}
 			state.Previous, err = box.matches(ctx, e)
 			if err != nil {
 				return nil, err
 			}
+			state.StartedAt = time.Now().UTC()
 			if err = write("starting"); err != nil {
 				return nil, err
 			}
 			_, err = post(ctx, "/code/registration/start", map[string]string{"email": e})
 			if err != nil {
 				var remote *HTTPError
-				if errors.As(err, &remote) && remote.Status == 409 {
-					if saveErr := write("conflict"); saveErr != nil {
+				if errors.As(err, &remote) && remote.Status >= 400 && remote.Status < 500 {
+					if saveErr := write("refused"); saveErr != nil {
 						return nil, saveErr
 					}
 				}
@@ -152,10 +171,10 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 				return nil, err
 			}
 		}
-		if state.Stage != "waiting" && state.Stage != "starting" {
+		if state.Stage != "waiting" {
 			return nil, errors.New("registration checkpoint requires owner inspection: " + state.Stage)
 		}
-		code, err := box.awaitCode(ctx, e, state.Previous)
+		code, err := box.awaitCode(ctx, e, state.Previous, state.StartedAt)
 		if err != nil {
 			return nil, err
 		}
@@ -278,10 +297,11 @@ func (m mailbox) get(ctx context.Context, path string, out any) error {
 	}
 	return nil
 }
-func (m mailbox) matches(ctx context.Context, email string) ([]string, error) {
+func (m mailbox) matches(ctx context.Context, email string, since ...time.Time) ([]string, error) {
 	var r struct {
 		Messages []struct {
 			ID, Subject string
+			Created     time.Time
 			To          []struct{ Address string }
 		}
 	}
@@ -290,7 +310,7 @@ func (m mailbox) matches(ctx context.Context, email string) ([]string, error) {
 	}
 	var ids []string
 	for _, msg := range r.Messages {
-		if msg.Subject == "Authentication registration code" && len(msg.To) == 1 && strings.EqualFold(msg.To[0].Address, email) {
+		if (len(since) == 0 || (!msg.Created.IsZero() && !msg.Created.Before(since[0].Truncate(time.Second)))) && msg.Subject == "Authentication registration code" && len(msg.To) == 1 && strings.EqualFold(msg.To[0].Address, email) {
 			ids = append(ids, msg.ID)
 		}
 	}
@@ -300,7 +320,7 @@ func (m mailbox) matches(ctx context.Context, email string) ([]string, error) {
 var mailboxIDPattern = regexp.MustCompile("^[A-Za-z0-9-]{1,128}$")
 var messageCode = regexp.MustCompile(`Your verification code: ([0-9]{6})\.`)
 
-func (m mailbox) awaitCode(ctx context.Context, email string, previous []string) (string, error) {
+func (m mailbox) awaitCode(ctx context.Context, email string, previous []string, started time.Time) (string, error) {
 	old := map[string]bool{}
 	for _, id := range previous {
 		old[id] = true
@@ -308,7 +328,7 @@ func (m mailbox) awaitCode(ctx context.Context, email string, previous []string)
 	ticker := time.NewTicker(350 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		ids, err := m.matches(ctx, email)
+		ids, err := m.matches(ctx, email, started)
 		if err != nil {
 			return "", err
 		}
