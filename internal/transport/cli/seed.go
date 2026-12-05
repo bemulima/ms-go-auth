@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"golang.org/x/crypto/bcrypt"
 	"io"
 	"net"
 	"net/http"
@@ -19,6 +18,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 var errSeedConflict = errors.New("seed conflict")
@@ -72,7 +73,7 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 	if err != nil {
 		return nil, errors.New("unable to open seed lock")
 	}
-	defer lock.Close()
+	defer func() { _ = lock.Close() }()
 	if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
 		return nil, errors.New("another seed is in progress for this key")
 	}
@@ -101,7 +102,7 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 		if err != nil {
 			return errors.New("unable to save seed checkpoint")
 		}
-		defer os.Remove(f.Name())
+		defer func() { _ = os.Remove(f.Name()) }()
 		if err = json.NewEncoder(f).Encode(state); err == nil {
 			err = f.Sync()
 		}
@@ -113,7 +114,7 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 		if err != nil {
 			return errors.New("unable to sync seed checkpoint")
 		}
-		defer d.Close()
+		defer func() { _ = d.Close() }()
 		return d.Sync()
 	}
 	var tokens session
@@ -319,7 +320,7 @@ func (m mailbox) get(ctx context.Context, path string, out any) error {
 	if err != nil {
 		return errors.New("mailbox unavailable")
 	}
-	defer r.Body.Close()
+	defer func() { _ = r.Body.Close() }()
 	if r.StatusCode != 200 {
 		return errors.New("mailbox request failed")
 	}

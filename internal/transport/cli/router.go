@@ -23,12 +23,15 @@ type operation struct {
 
 var uuid = regexp.MustCompile("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
 
+// Run dispatches a developer command and returns its process exit code.
 func Run(ctx context.Context, args []string, in io.Reader, out, diagnostic io.Writer) int {
 	ops := operations()
 	if len(args) == 0 || (len(args) == 1 && (args[0] == "--help" || args[0] == "help")) {
 		sort.Slice(ops, func(i, j int) bool { return ops[i].name < ops[j].name })
 		for _, op := range ops {
-			fmt.Fprintf(out, "%s  %s\n", op.name, op.summary)
+			if _, err := fmt.Fprintf(out, "%s  %s\n", op.name, op.summary); err != nil {
+				return 1
+			}
 		}
 		return 0
 	}
@@ -43,26 +46,30 @@ func Run(ctx context.Context, args []string, in io.Reader, out, diagnostic io.Wr
 			params[name] = fs.String(name, "", name)
 		}
 		format := fs.String("format", "json", "output format")
+		var helpErr error
 		fs.Usage = func() {
-			fmt.Fprintf(out, "%s — %s\nRequired flags: %s\nOptional flags: %s --format=json\n", op.name, op.summary, op.required, op.optional)
+			_, helpErr = fmt.Fprintf(out, "%s — %s\nRequired flags: %s\nOptional flags: %s --format=json\n", op.name, op.summary, op.required, op.optional)
 		}
 		if err := fs.Parse(args[2:]); errors.Is(err, flag.ErrHelp) {
+			if helpErr != nil {
+				return 1
+			}
 			return 0
 		} else if err != nil || fs.NArg() != 0 || *format != "json" {
-			fmt.Fprintln(diagnostic, "invalid arguments; use --help")
+			_, _ = fmt.Fprintln(diagnostic, "invalid arguments; use --help")
 			return 2
 		}
 		v := values{}
 		for n, p := range params {
 			v[n] = *p
 			if strings.HasSuffix(n, "-id") && *p != "" && !uuid.MatchString(*p) {
-				fmt.Fprintln(diagnostic, "invalid UUID for --"+n)
+				_, _ = fmt.Fprintln(diagnostic, "invalid UUID for --"+n)
 				return 2
 			}
 		}
 		for _, n := range strings.Fields(op.required) {
 			if v[n] == "" {
-				fmt.Fprintln(diagnostic, "missing --"+n)
+				_, _ = fmt.Fprintln(diagnostic, "missing --"+n)
 				return 2
 			}
 		}
@@ -70,7 +77,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out, diagnostic io.Wr
 		defer cancel()
 		reserved, reservation, err := reserveCredentials(timeout, v)
 		if err != nil {
-			fmt.Fprintln(diagnostic, err)
+			_, _ = fmt.Fprintln(diagnostic, err)
 			return failureCode(timeout, err)
 		}
 		if reservation != nil {
@@ -78,16 +85,16 @@ func Run(ctx context.Context, args []string, in io.Reader, out, diagnostic io.Wr
 		}
 		result, err := op.run(reserved, v, in)
 		if err != nil {
-			fmt.Fprintln(diagnostic, err)
+			_, _ = fmt.Fprintln(diagnostic, err)
 			return failureCode(timeout, err)
 		}
 		if err = json.NewEncoder(out).Encode(result); err != nil {
-			fmt.Fprintln(diagnostic, "unable to write receipt")
+			_, _ = fmt.Fprintln(diagnostic, "unable to write receipt")
 			return 1
 		}
 		return 0
 	}
-	fmt.Fprintln(diagnostic, "unknown owner command; use --help")
+	_, _ = fmt.Fprintln(diagnostic, "unknown owner command; use --help")
 	return 2
 }
 
@@ -112,7 +119,7 @@ func input(v values, in io.Reader, target any) error {
 		if err != nil {
 			return errors.New("unable to open input")
 		}
-		defer file.Close()
+		defer func() { _ = file.Close() }()
 		stat, err := file.Stat()
 		if err != nil || !stat.Mode().IsRegular() {
 			return errors.New("expected regular input file")

@@ -20,16 +20,19 @@ import (
 	"time"
 )
 
+// HTTPError classifies an unsuccessful response from the owner.
 type HTTPError struct{ Status int }
 
 func (e *HTTPError) Error() string { return fmt.Sprintf("owner returned HTTP %d", e.Status) }
 
 type accessTokenContextKey struct{}
 
+// WithAccessToken scopes a bearer credential to one command context.
 func WithAccessToken(ctx context.Context, token string) context.Context {
 	return context.WithValue(ctx, accessTokenContextKey{}, token)
 }
 
+// TargetBinding identifies the authorized local Gateway, mode and namespace.
 type TargetBinding struct {
 	GatewayURL string `json:"gateway_url"`
 	Mode       string `json:"mode"`
@@ -38,10 +41,9 @@ type TargetBinding struct {
 
 var namespacePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 
-// LoadTarget requires a separately provisioned private binding. The CLI never
-// creates the binding by copying command flags or environment variables.
 type ownerTargetKey struct{}
 
+// LoadTarget reads the local Gateway binding from its separately provisioned private file.
 func LoadTarget() (TargetBinding, error) {
 	return loadBoundTarget("DEVCLI_TARGET_FILE", "DEVCLI_GATEWAY_URL")
 }
@@ -63,7 +65,7 @@ func loadBoundTarget(fileVariable, urlVariable string) (TargetBinding, error) {
 	if err != nil {
 		return target, errors.New("could not open target binding")
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	opened, err := f.Stat()
 	if err != nil || !os.SameFile(opened, info) || opened.Mode() != info.Mode() || opened.Size() != info.Size() {
 		return target, errors.New("target binding changed")
@@ -91,6 +93,7 @@ func loadBoundTarget(fileVariable, urlVariable string) (TargetBinding, error) {
 	return target, nil
 }
 
+// OwnerRequest dispatches one request to the configured local owner route.
 func OwnerRequest(ctx context.Context, method, path string, body json.RawMessage, authenticated bool, idempotencyKey ...string) (json.RawMessage, error) {
 	var target TargetBinding
 	var err error
@@ -168,7 +171,7 @@ func OwnerRequest(ctx context.Context, method, path string, body json.RawMessage
 	if err != nil {
 		return nil, errors.New("owner request interrupted or unavailable; inspect owner before retry")
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, &HTTPError{Status: resp.StatusCode}
 	}
