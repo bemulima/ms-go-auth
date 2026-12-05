@@ -15,7 +15,7 @@ const (
 	MCPStudentScopeDecisionPurpose        = "RBAC_AUTH_MCP_STUDENT_SCOPES_DECISION_V1"
 	MCPStudentScopeDecisionMaxAgeSeconds  = 30
 	MCPStudentScopeDecisionFutureSkewSecs = 5
-	MCPStudentScopeLimit                  = 10
+	MCPStudentScopeLimit                  = 12
 )
 
 // ValidMCPStudentRequestedScopes admits only canonical MCP Student scopes.
@@ -26,7 +26,7 @@ func ValidMCPStudentRequestedScopes(scopes []string) bool {
 	}
 	previous := ""
 	for _, scope := range scopes {
-		if scope != "calendar:read" && scope != "courses:read" && scope != "instances:start" &&
+		if scope != "calendar:read" && scope != "courses:read" && scope != "help:read" && scope != "help:search" && scope != "instances:start" &&
 			scope != "knowledge:read" && scope != "lessons:read" &&
 			scope != "profile:read" && scope != "submissions:write" && scope != "tasks:read" &&
 			scope != "validation:run" && scope != "workspace:write" {
