@@ -21,6 +21,7 @@ func operations() []operation {
 		{"auth start-registration", "Send a registration code through SMTP", "email", "", challenge("registration", "start")},
 		{"auth verify-registration", "Read {code} privately and save the single-use grant", "email grant-out", "input", challenge("registration", "verify")},
 		{"auth complete-registration", "Read {grant,password}, complete registration and save session to a new private file", "email session-out", "input", challenge("registration", "complete")},
+		{"auth reset-password", "Reset a controlled test account through SMTP and confirm session revocation", "email", "input", resetPassword},
 		{"auth request-password-reset", "Request a reset code through SMTP", "email", "", challenge("reset", "start")},
 		{"auth verify-password-reset", "Read {code} privately and save the reset grant", "email grant-out", "input", challenge("reset", "verify")},
 		{"auth complete-password-reset", "Read {grant,password} privately and complete password reset", "email", "input", challenge("reset", "complete")},

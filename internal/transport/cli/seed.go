@@ -149,7 +149,7 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 					return nil, errors.New("email already reserved by another seed key")
 				}
 			}
-			state.Previous, err = box.matches(ctx, e)
+			state.Previous, err = box.matches(ctx, e, "registration")
 			if err != nil {
 				return nil, err
 			}
@@ -174,7 +174,7 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 		if state.Stage != "waiting" {
 			return nil, errors.New("registration checkpoint requires owner inspection: " + state.Stage)
 		}
-		code, err := box.awaitCode(ctx, e, state.Previous, state.StartedAt)
+		code, err := box.awaitCode(ctx, e, "registration", state.Previous, state.StartedAt)
 		if err != nil {
 			return nil, err
 		}
@@ -311,7 +311,7 @@ func (m mailbox) get(ctx context.Context, path string, out any) error {
 	}
 	return nil
 }
-func (m mailbox) matches(ctx context.Context, email string, since ...time.Time) ([]string, error) {
+func (m mailbox) matches(ctx context.Context, email, purpose string, since ...time.Time) ([]string, error) {
 	var r struct {
 		Messages []struct {
 			ID, Subject string
@@ -324,7 +324,7 @@ func (m mailbox) matches(ctx context.Context, email string, since ...time.Time) 
 	}
 	var ids []string
 	for _, msg := range r.Messages {
-		if (len(since) == 0 || (!msg.Created.IsZero() && !msg.Created.Before(since[0].Truncate(time.Second)))) && msg.Subject == "Authentication registration code" && len(msg.To) == 1 && strings.EqualFold(msg.To[0].Address, email) {
+		if (len(since) == 0 || (!msg.Created.IsZero() && !msg.Created.Before(since[0].Truncate(time.Second)))) && msg.Subject == "Authentication "+purpose+" code" && len(msg.To) == 1 && strings.EqualFold(msg.To[0].Address, email) {
 			ids = append(ids, msg.ID)
 		}
 	}
@@ -334,7 +334,7 @@ func (m mailbox) matches(ctx context.Context, email string, since ...time.Time) 
 var mailboxIDPattern = regexp.MustCompile("^[A-Za-z0-9-]{1,128}$")
 var messageCode = regexp.MustCompile(`Your verification code: ([0-9]{6})\.`)
 
-func (m mailbox) awaitCode(ctx context.Context, email string, previous []string, started time.Time) (string, error) {
+func (m mailbox) awaitCode(ctx context.Context, email, purpose string, previous []string, started time.Time) (string, error) {
 	old := map[string]bool{}
 	for _, id := range previous {
 		old[id] = true
@@ -342,7 +342,7 @@ func (m mailbox) awaitCode(ctx context.Context, email string, previous []string,
 	ticker := time.NewTicker(350 * time.Millisecond)
 	defer ticker.Stop()
 	for {
-		ids, err := m.matches(ctx, email, started)
+		ids, err := m.matches(ctx, email, purpose, started)
 		if err != nil {
 			return "", err
 		}
@@ -353,7 +353,7 @@ func (m mailbox) awaitCode(ctx context.Context, email string, previous []string,
 			}
 		}
 		if len(fresh) > 1 {
-			return "", errors.New("multiple new registration messages; refusing ambiguous proof")
+			return "", errors.New("multiple new challenge messages; refusing ambiguous proof")
 		}
 		if len(fresh) == 1 && mailboxIDPattern.MatchString(fresh[0]) {
 			var msg struct {
@@ -364,14 +364,14 @@ func (m mailbox) awaitCode(ctx context.Context, email string, previous []string,
 				return "", err
 			}
 			matches := messageCode.FindAllStringSubmatch(msg.Text, 2)
-			if msg.Subject != "Authentication registration code" || len(msg.To) != 1 || !strings.EqualFold(msg.To[0].Address, email) || len(matches) != 1 {
-				return "", errors.New("invalid registration message")
+			if msg.Subject != "Authentication "+purpose+" code" || len(msg.To) != 1 || !strings.EqualFold(msg.To[0].Address, email) || len(matches) != 1 {
+				return "", errors.New("invalid challenge message")
 			}
 			return matches[0][1], nil
 		}
 		select {
 		case <-ctx.Done():
-			return "", errors.New("no matching registration message before deadline")
+			return "", errors.New("no matching challenge message before deadline")
 		case <-ticker.C:
 		}
 	}
