@@ -8,13 +8,20 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"github.com/example/auth-service/internal/domain"
-	"golang.org/x/crypto/bcrypt"
 	"math/big"
 	"time"
+
+	"github.com/example/auth-service/internal/domain"
+	"golang.org/x/crypto/bcrypt"
 )
 
-var errEmailCodeCollision = errors.New("verification code allocation conflict")
+var (
+	ErrEmailAlreadyRegistered = errors.New("email already registered")
+	ErrEmailCodeRateLimited   = errors.New("email code request rate limited")
+	ErrInvalidEmailCode       = errors.New("invalid or expired email code")
+
+	errEmailCodeCollision = errors.New("verification code allocation conflict")
+)
 
 type EmailCodes struct {
 	store       domain.VerificationRepository
@@ -42,10 +49,15 @@ func (c *EmailCodes) call(ctx context.Context, action string, args ...interface{
 	if e != nil || len(r) < 1 {
 		return nil, errors.New("verification unavailable")
 	}
-	if r[0] == "code_conflict" {
+	switch r[0] {
+	case "code_conflict":
 		return nil, errEmailCodeCollision
-	}
-	if r[0] != "ok" {
+	case "throttled":
+		return nil, ErrEmailCodeRateLimited
+	case "invalid_code", "expired_or_locked":
+		return nil, ErrInvalidEmailCode
+	case "ok":
+	default:
 		return nil, fmt.Errorf("verification %v", r[0])
 	}
 	if len(r) < 2 {
@@ -71,7 +83,7 @@ func (s *authService) StartEmailCode(ctx context.Context, purpose, email, origin
 	u, err := s.users.FindByEmail(ctx, email)
 	if purpose == "registration" {
 		if err == nil {
-			return errors.New("account exists")
+			return ErrEmailAlreadyRegistered
 		}
 		if !errors.Is(err, domain.ErrNotFound) {
 			return err
@@ -107,11 +119,11 @@ func (s *authService) VerifyEmailCode(ctx context.Context, purpose, email, code 
 	}
 	email = normalizeEmail(email)
 	if len(code) != 6 {
-		return "", errors.New("invalid code")
+		return "", ErrInvalidEmailCode
 	}
 	for _, r := range code {
 		if r < '0' || r > '9' {
-			return "", errors.New("invalid code")
+			return "", ErrInvalidEmailCode
 		}
 	}
 	grant, err := GenerateJTI()

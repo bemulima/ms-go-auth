@@ -91,6 +91,14 @@ and returns 202 after the existing SMTP adapter sends a six-digit code. Verify
 accepts `{email,code}` and returns `{grant,expires_in:600}`. Neither operation
 creates an Auth account, User profile, RBAC assignment, or session.
 
+Start returns the code `email_verification_required` with HTTP 202 after sending
+the email. Existing Auth accounts return HTTP 409 with `email_already_registered`,
+including accounts whose final provisioning can recover during password sign-in.
+Unconfirmed signup attempts live in the verification store and can request
+another code subject to the existing limits. A throttled request returns HTTP
+429 with `email_code_rate_limited`. An invalid or expired signup code returns
+HTTP 400 with `email_code_invalid`.
+
 Complete accepts `{email,grant,password}`. It atomically consumes the bound,
 unexpired grant, then uses the existing durable signup completion, actual User
 acknowledgement, signed RBAC provisioning/readback, and terminal CAS before

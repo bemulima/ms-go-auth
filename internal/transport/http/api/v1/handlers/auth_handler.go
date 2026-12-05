@@ -394,10 +394,20 @@ func (h *AuthHandler) EmailCodeStart(c echo.Context) error {
 		return c.NoContent(400)
 	}
 	// Reset eligibility, cooldown and SMTP outcome must not reveal an account.
-	if err := h.service.StartEmailCode(c.Request().Context(), c.Param("purpose"), r.Email, c.RealIP()); err != nil && c.Param("purpose") != "reset" {
-		return res.ErrorJSON(c, 400, "code_failed", "Code request failed", requestIDFromCtx(c), nil)
+	purpose := c.Param("purpose")
+	err := h.service.StartEmailCode(c.Request().Context(), purpose, r.Email, c.RealIP())
+	if purpose == "reset" {
+		return c.JSON(http.StatusAccepted, map[string]string{"message": "If eligible, a verification code has been sent"})
 	}
-	return c.JSON(202, map[string]string{"message": "If eligible, a verification code has been sent"})
+	switch {
+	case errors.Is(err, usecase.ErrEmailAlreadyRegistered):
+		return res.ErrorJSON(c, http.StatusConflict, "email_already_registered", "This email is already registered", requestIDFromCtx(c), nil)
+	case errors.Is(err, usecase.ErrEmailCodeRateLimited):
+		return res.ErrorJSON(c, http.StatusTooManyRequests, "email_code_rate_limited", "Too many verification code requests", requestIDFromCtx(c), nil)
+	case err != nil:
+		return res.ErrorJSON(c, http.StatusBadRequest, "code_failed", "Code request failed", requestIDFromCtx(c), nil)
+	}
+	return c.JSON(http.StatusAccepted, map[string]string{"code": "email_verification_required", "message": "A verification code has been sent"})
 }
 func (h *AuthHandler) EmailCodeVerify(c echo.Context) error {
 	var r struct {
@@ -407,8 +417,12 @@ func (h *AuthHandler) EmailCodeVerify(c echo.Context) error {
 	if c.Bind(&r) != nil {
 		return c.NoContent(400)
 	}
-	grant, err := h.service.VerifyEmailCode(c.Request().Context(), c.Param("purpose"), r.Email, r.Code)
+	purpose := c.Param("purpose")
+	grant, err := h.service.VerifyEmailCode(c.Request().Context(), purpose, r.Email, r.Code)
 	if err != nil {
+		if purpose == "registration" && errors.Is(err, usecase.ErrInvalidEmailCode) {
+			return res.ErrorJSON(c, http.StatusBadRequest, "email_code_invalid", "The verification code is invalid or expired", requestIDFromCtx(c), nil)
+		}
 		return res.ErrorJSON(c, 400, "code_failed", "Code verification failed", requestIDFromCtx(c), nil)
 	}
 	return c.JSON(200, map[string]interface{}{"grant": grant, "expires_in": 600})

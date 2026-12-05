@@ -513,6 +513,44 @@ func mustParseTime(value string) (result time.Time) {
 
 func timePtr(value time.Time) *time.Time { return &value }
 
+func TestEmailRegistrationStartReturnsMachineReadableState(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		err    error
+		status int
+		code   string
+	}{
+		{"code sent", nil, http.StatusAccepted, "email_verification_required"},
+		{"existing account", usecase.ErrEmailAlreadyRegistered, http.StatusConflict, "email_already_registered"},
+		{"rate limited", usecase.ErrEmailCodeRateLimited, http.StatusTooManyRequests, "email_code_rate_limited"},
+		{"internal detail hidden", errors.New("internal-only detail"), http.StatusBadRequest, "code_failed"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			e := echo.New()
+			req := httptest.NewRequest(http.MethodPost, "/auth/code/registration/start", strings.NewReader(`{"email":"student@example.test"}`))
+			req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+			rec := httptest.NewRecorder()
+			c := e.NewContext(req, rec)
+			c.SetParamNames("purpose")
+			c.SetParamValues("registration")
+			svc := &mockAuthService{startEmailCodeFn: func(context.Context, string, string, string) error { return tt.err }}
+			if err := apihandlers.NewAuthHandler(svc).EmailCodeStart(c); err != nil {
+				t.Fatal(err)
+			}
+			var body struct {
+				Code  string    `json:"code"`
+				Error res.Error `json:"error"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatal(err)
+			}
+			if rec.Code != tt.status || (body.Code != tt.code && body.Error.Code != tt.code) || strings.Contains(rec.Body.String(), "internal-only detail") {
+				t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+			}
+		})
+	}
+}
+
 func TestEmailResetStartDoesNotRevealEligibilityOrCooldown(t *testing.T) {
 	for _, failure := range []error{nil, errors.New("verification throttled"), errors.New("mail delivery failed")} {
 		e := echo.New()

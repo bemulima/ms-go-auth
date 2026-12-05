@@ -51,8 +51,17 @@ signup_recovery_storage:
 email_registration:
   routes: [/code/registration/start, /code/registration/verify, /code/registration/complete]
   methods: POST
-  start: {fields: [email], status: 202, account_created: false}
-  verify: {fields: [email, code], response: [grant, expires_in], account_created: false}
+  start:
+    fields: [email]
+    status: 202
+    response_code: email_verification_required
+    account_created: false
+    errors: {409: email_already_registered, 429: email_code_rate_limited, 400: code_failed}
+  verify:
+    fields: [email, code]
+    response: [grant, expires_in]
+    account_created: false
+    invalid_or_expired_code: {status: 400, code: email_code_invalid}
   complete: {fields: [email, grant, password], response: real_access_and_refresh_tokens}
   grant: {ttl_seconds: 600, consumption: atomic_one_time}
   account: verified_email_required_before_creation

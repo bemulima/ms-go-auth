@@ -2,10 +2,12 @@ package usecase
 
 import (
 	"context"
-	"github.com/example/auth-service/internal/domain"
-	"github.com/vmihailenco/msgpack/v5"
+	"errors"
 	"regexp"
 	"testing"
+
+	"github.com/example/auth-service/internal/domain"
+	"github.com/vmihailenco/msgpack/v5"
 )
 
 type codePolicyUsers struct{}
@@ -26,6 +28,7 @@ func (codePolicyUsers) Update(context.Context, *domain.AuthUser) error {
 type codePolicyStore struct {
 	calls          int
 	alwaysConflict bool
+	limited        bool
 }
 
 func (s *codePolicyStore) Execute(_ context.Context, action string, args []interface{}) ([]interface{}, error) {
@@ -33,6 +36,9 @@ func (s *codePolicyStore) Execute(_ context.Context, action string, args []inter
 		panic("unexpected storage action")
 	}
 	s.calls++
+	if s.limited {
+		return []interface{}{"throttled"}, nil
+	}
 	if s.alwaysConflict || s.calls == 1 {
 		return []interface{}{"code_conflict"}, nil
 	}
@@ -67,6 +73,35 @@ func TestEmailCodeAllocationFailsClosedAfterBoundedCollisions(t *testing.T) {
 	}
 	if store.calls != 10 || mail.calls != 0 {
 		t.Fatal("bounded collisions must never send a code")
+	}
+}
+
+type registeredCodePolicyUser struct {
+	codePolicyUsers
+}
+
+func (registeredCodePolicyUser) FindByEmail(context.Context, string) (*domain.AuthUser, error) {
+	return &domain.AuthUser{EmailVerified: true}, nil
+}
+
+func TestRegistrationCodeStartReturnsActionableErrorsWithoutSendingMail(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		users     domain.AuthUserRepository
+		want      error
+		wantCalls int
+	}{
+		{"existing account", registeredCodePolicyUser{}, ErrEmailAlreadyRegistered, 0},
+		{"rate limit", codePolicyUsers{}, ErrEmailCodeRateLimited, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			store, mail := &codePolicyStore{limited: true}, &codePolicyMail{}
+			s := &authService{users: tt.users, codes: &EmailCodes{store: store, mail: mail, key: []byte("test-only-email-code-key-32-bytes!"), originLimit: 20}}
+			err := s.StartEmailCode(context.Background(), "registration", "student@example.test", "127.0.0.1")
+			if !errors.Is(err, tt.want) || store.calls != tt.wantCalls || mail.calls != 0 {
+				t.Fatalf("got error %v, %d storage calls and %d emails; want %v, %d storage calls and no email", err, store.calls, mail.calls, tt.want, tt.wantCalls)
+			}
+		})
 	}
 }
 
