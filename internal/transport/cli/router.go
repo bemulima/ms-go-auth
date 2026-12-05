@@ -68,7 +68,15 @@ func Run(ctx context.Context, args []string, in io.Reader, out, diagnostic io.Wr
 		}
 		timeout, cancel := context.WithTimeout(ctx, 45*time.Second)
 		defer cancel()
-		result, err := op.run(timeout, v, in)
+		reserved, reservation, err := reserveCredentials(timeout, v)
+		if err != nil {
+			fmt.Fprintln(diagnostic, err)
+			return 1
+		}
+		if reservation != nil {
+			defer reservation.finish()
+		}
+		result, err := op.run(reserved, v, in)
 		if err != nil {
 			fmt.Fprintln(diagnostic, err)
 			return 1

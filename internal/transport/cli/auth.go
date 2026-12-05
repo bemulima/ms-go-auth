@@ -126,7 +126,7 @@ func challenge(purpose, action string) handler {
 				return nil, errors.New("auth returned no grant")
 			}
 			secret, _ := json.Marshal(r)
-			if err = privateOutput(v["grant-out"], secret); err != nil {
+			if err = persistCredential(ctx, secret); err != nil {
 				return nil, err
 			}
 		case action == "complete" && purpose == "registration":
@@ -205,7 +205,7 @@ func saveSessionReceipt(ctx context.Context, v values, raw json.RawMessage) (any
 		return nil, err
 	}
 	secret, _ := json.Marshal(s)
-	if err = privateOutput(v["session-out"], secret); err != nil {
+	if err = persistCredential(ctx, secret); err != nil {
 		return nil, err
 	}
 	id, err := authIdentity(WithAccessToken(ctx, s.Access))

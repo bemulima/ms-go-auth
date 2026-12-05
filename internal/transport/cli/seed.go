@@ -245,6 +245,16 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 			return nil, errors.New("User status readback mismatch")
 		}
 	}
+	roleData, err := OwnerRequest(principalCtx, "GET", "/api/rbac/v1/principal-role/get?user_id="+id, nil, true)
+	if err != nil {
+		return nil, err
+	}
+	var role struct {
+		Role string `json:"role"`
+	}
+	if json.Unmarshal(roleData, &role) != nil || !strings.EqualFold(role.Role, "student") {
+		return nil, errors.New("RBAC does not confirm the student's current role")
+	}
 	reused := state.Stage == "completed"
 	state.Principal = id
 	state.Previous = nil
@@ -253,8 +263,12 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 	}
 	if v["session-out"] != "" {
 		secret, _ := json.Marshal(tokens)
-		if err = privateOutput(v["session-out"], secret); err != nil {
+		if err = persistCredential(ctx, secret); err != nil {
 			return nil, err
+		}
+	} else {
+		if _, err = post(ctx, "/revoke", map[string]string{"refresh_token": tokens.Refresh}); err != nil {
+			return nil, errors.New("identity confirmed but temporary login revocation unconfirmed")
 		}
 	}
 	return map[string]any{"operation_id": opID, "user_id": id, "role": "student", "status": profile.Data.Status, "reused": reused}, nil
