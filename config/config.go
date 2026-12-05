@@ -67,7 +67,7 @@ type Config struct {
 	// Private graph and lesson scopes require separate operator opt-in.
 	// This flag never creates client/consent/RBAC grants.
 	MCPPrivateLearningReadScopesEnabled bool `env:"AUTH_MCP_PRIVATE_LEARNING_READ_SCOPES_ENABLED" envDefault:"false"`
-	MCPHelpReadScopesEnabled bool `env:"AUTH_MCP_HELP_READ_SCOPES_ENABLED" envDefault:"false"`
+	MCPHelpReadScopesEnabled            bool `env:"AUTH_MCP_HELP_READ_SCOPES_ENABLED" envDefault:"false"`
 	// Browser OAuth discovery is a separate opt-in until the first-party consent
 	// UI and its exact Gateway entrypoints have been qualified end-to-end.
 	MCPBrowserEnabled             bool          `env:"AUTH_MCP_BROWSER_ENABLED" envDefault:"false"`

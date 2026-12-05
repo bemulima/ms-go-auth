@@ -1,8 +1,8 @@
 package main
 
 import (
-	"sort"
 	"errors"
+	"sort"
 	"time"
 
 	"github.com/example/auth-service/config"
@@ -169,7 +169,10 @@ func enableMCPStudentAccess(e *echo.Echo, cfg *config.Config, db *gorm.DB, nc *n
 // Help adds an explicit read-only request ceiling, not a default grant.
 // Current client, consent, RBAC proof and revocation gates are unchanged.
 func approvedMCPStudentScopeCeilingWithHelp(includeMutations, includePrivate, includeHelp bool) []string {
- scopes:=append([]string(nil),approvedMCPStudentScopeCeiling(includeMutations,includePrivate)...)
- if includeHelp{scopes=append(scopes,"help:read","help:search");sort.Strings(scopes)}
- return scopes
+	scopes := append([]string(nil), approvedMCPStudentScopeCeiling(includeMutations, includePrivate)...)
+	if includeHelp {
+		scopes = append(scopes, "help:read", "help:search")
+		sort.Strings(scopes)
+	}
+	return scopes
 }
