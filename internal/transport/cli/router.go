@@ -71,7 +71,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out, diagnostic io.Wr
 		reserved, reservation, err := reserveCredentials(timeout, v)
 		if err != nil {
 			fmt.Fprintln(diagnostic, err)
-			return 1
+			return failureCode(timeout, err)
 		}
 		if reservation != nil {
 			defer reservation.finish()
@@ -79,7 +79,7 @@ func Run(ctx context.Context, args []string, in io.Reader, out, diagnostic io.Wr
 		result, err := op.run(reserved, v, in)
 		if err != nil {
 			fmt.Fprintln(diagnostic, err)
-			return 1
+			return failureCode(timeout, err)
 		}
 		if err = json.NewEncoder(out).Encode(result); err != nil {
 			fmt.Fprintln(diagnostic, "unable to write receipt")
@@ -89,6 +89,20 @@ func Run(ctx context.Context, args []string, in io.Reader, out, diagnostic io.Wr
 	}
 	fmt.Fprintln(diagnostic, "unknown owner command; use --help")
 	return 2
+}
+
+func failureCode(ctx context.Context, err error) int {
+	if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return 130
+	}
+	var conflict *HTTPError
+	if errors.As(err, &conflict) && conflict.Status == 409 {
+		return 4
+	}
+	if errors.Is(err, errSeedConflict) {
+		return 4
+	}
+	return 1
 }
 
 func input(v values, in io.Reader, target any) error {

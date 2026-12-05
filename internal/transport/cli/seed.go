@@ -21,6 +21,8 @@ import (
 	"time"
 )
 
+var errSeedConflict = errors.New("seed conflict")
+
 type seedState struct {
 	Email            string    `json:"email"`
 	Status           string    `json:"status"`
@@ -78,11 +80,17 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 	b, err := os.ReadFile(path)
 	existing := err == nil
 	if existing {
-		if json.Unmarshal(b, &state) != nil || state.Email != e || state.Status != desired {
-			return nil, errors.New("seed key conflicts with existing inputs or state")
+		if json.Unmarshal(b, &state) != nil {
+			return nil, errors.New("corrupt seed checkpoint")
 		}
-		if bcrypt.CompareHashAndPassword(state.PasswordVerifier, []byte(password)) != nil {
-			return nil, errors.New("seed credential conflicts with the original request")
+		if state.Email != e || state.Status != desired {
+			return nil, fmt.Errorf("%w: seed key conflicts with existing inputs or state", errSeedConflict)
+		}
+		if proofErr := bcrypt.CompareHashAndPassword(state.PasswordVerifier, []byte(password)); proofErr != nil {
+			if !errors.Is(proofErr, bcrypt.ErrMismatchedHashAndPassword) {
+				return nil, errors.New("invalid seed credential verifier")
+			}
+			return nil, fmt.Errorf("%w: seed credential conflicts with the original request", errSeedConflict)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, errors.New("unable to read seed state")
@@ -145,8 +153,11 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 			reservation := filepath.Join(root, hex.EncodeToString(emailDigest[:])+".principal")
 			if err = privateOutput(reservation, []byte(opID)); err != nil {
 				owned, readErr := os.ReadFile(reservation)
-				if readErr != nil || string(owned) != opID {
-					return nil, errors.New("email already reserved by another seed key")
+				if readErr != nil {
+					return nil, errors.New("could not read seed reservation")
+				}
+				if string(owned) != opID {
+					return nil, fmt.Errorf("%w: email already reserved by another seed key", errSeedConflict)
 				}
 			}
 			state.Previous, err = box.matches(ctx, e, "registration")
@@ -161,7 +172,11 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 			if err != nil {
 				var remote *HTTPError
 				if errors.As(err, &remote) && remote.Status >= 400 && remote.Status < 500 {
-					if saveErr := write("refused"); saveErr != nil {
+					stage := "refused"
+					if remote.Status == 409 {
+						stage = "conflict"
+					}
+					if saveErr := write(stage); saveErr != nil {
 						return nil, saveErr
 					}
 				}
@@ -170,6 +185,9 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 			if err = write("waiting"); err != nil {
 				return nil, err
 			}
+		}
+		if state.Stage == "conflict" {
+			return nil, fmt.Errorf("%w: email rejected by Auth", errSeedConflict)
 		}
 		if state.Stage != "waiting" {
 			return nil, errors.New("registration checkpoint requires owner inspection: " + state.Stage)
@@ -209,7 +227,7 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 		return nil, err
 	}
 	if state.Principal != "" && state.Principal != id {
-		return nil, errors.New("seed principal changed")
+		return nil, fmt.Errorf("%w: seed principal changed", errSeedConflict)
 	}
 	raw, err := OwnerRequest(principalCtx, "GET", "/api/user/v1/users/me", nil, true)
 	if err != nil {
@@ -226,7 +244,7 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 	}
 	if profile.Data.Status != desired {
 		if state.Stage == "completed" || profile.Data.Status != "NEW_USER" || desired != "ACTIVE" {
-			return nil, errors.New("existing User status conflicts with the seed")
+			return nil, fmt.Errorf("%w: existing User status conflicts with the seed", errSeedConflict)
 		}
 		token := os.Getenv("DEVCLI_ADMIN_ACCESS_TOKEN")
 		if token == "" {
