@@ -1,0 +1,3 @@
+# HELP-74: external Student OAuth read scopes
+
+Candidate source only, runtime NOT_RUN. `AUTH_MCP_HELP_READ_SCOPES_ENABLED=true` widens the Student platform request ceiling by exactly `help:read` and `help:search`. The default remains false. Auth must still validate the registered client, persisted explicit consent, PKCE, current signed RBAC scope decision and revocation on every access. No client or role receives grants automatically; this is not a Mentor scope, an editor role or a mutation permission. A disabled flag removes the scopes from grant composition even for an old token. RBAC and MCP candidates must be deployed together after local acceptance.

@@ -95,7 +95,7 @@ func (c *MCPMentorApprovalClient) Approved(ctx context.Context, proof, subject s
 	if err != nil {
 		return domain.ErrMCPMentorUnavailable
 	}
-	defer response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode == http.StatusForbidden {
 		return domain.ErrMCPMentorDenied
 	}
