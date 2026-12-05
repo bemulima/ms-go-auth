@@ -76,7 +76,7 @@ func NewMCPMentorApprovalClient(endpoint, capability string, trustedCAPEM ...str
 	client := &http.Client{Transport: transport, Timeout: 3 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	return &MCPMentorApprovalClient{endpoint: endpoint, capability: capability, client: client}, nil
 }
-func (c *MCPMentorApprovalClient) Approved(ctx context.Context, proof, subject string) error {
+func (c *MCPMentorApprovalClient) Approved(ctx context.Context, proof, subject string) (outcome error) {
 	if c == nil || c.client == nil || ctx == nil || ctx.Err() != nil || len(proof) == 0 || len(proof) > 8192 {
 		return domain.ErrMCPMentorUnavailable
 	}
@@ -95,7 +95,11 @@ func (c *MCPMentorApprovalClient) Approved(ctx context.Context, proof, subject s
 	if err != nil {
 		return domain.ErrMCPMentorUnavailable
 	}
-	defer response.Body.Close()
+	defer func() {
+		if closeErr := response.Body.Close(); closeErr != nil && outcome == nil {
+			outcome = domain.ErrMCPMentorUnavailable
+		}
+	}()
 	if response.StatusCode == http.StatusForbidden {
 		return domain.ErrMCPMentorDenied
 	}

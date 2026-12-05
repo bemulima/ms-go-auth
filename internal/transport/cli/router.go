@@ -113,7 +113,7 @@ func failureCode(ctx context.Context, err error) int {
 }
 
 func input(v values, in io.Reader, target any) error {
-	var r io.Reader = in
+	r := in
 	if path := v["input"]; path != "" && path != "-" {
 		file, err := os.Open(path)
 		if err != nil {

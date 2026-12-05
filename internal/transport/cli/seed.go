@@ -243,7 +243,7 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 		} `json:"data"`
 	}
 	if json.Unmarshal(raw, &profile) != nil || profile.Data.ID != id {
-		return nil, errors.New("User projection does not confirm the Auth principal")
+		return nil, errors.New("user projection does not confirm the Auth principal")
 	}
 	if profile.Data.Status != desired {
 		if state.Stage == "completed" || profile.Data.Status != "NEW_USER" || desired != "ACTIVE" {
@@ -256,14 +256,14 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 		adminCtx := context.WithValue(WithAccessToken(ctx, token), ownerTargetKey{}, "admin")
 		_, err = OwnerRequest(adminCtx, "PATCH", "/api/user/admin/v1/users/"+id+"/status", json.RawMessage(`{"status":"ACTIVE"}`), true)
 		if err != nil {
-			return nil, fmt.Errorf("User status transition not confirmed: %w", err)
+			return nil, fmt.Errorf("user status transition not confirmed: %w", err)
 		}
 		raw, err = OwnerRequest(principalCtx, "GET", "/api/user/v1/users/me", nil, true)
 		if err != nil {
 			return nil, err
 		}
 		if json.Unmarshal(raw, &profile) != nil || profile.Data.ID != id || profile.Data.Status != desired {
-			return nil, errors.New("User status readback mismatch")
+			return nil, errors.New("user status readback mismatch")
 		}
 	}
 	roleData, err := OwnerRequest(principalCtx, "GET", "/api/rbac/v1/principal-role/get?user_id="+id, nil, true)
@@ -307,7 +307,7 @@ func openMailbox() (mailbox, error) {
 	}
 	ip, err := netip.ParseAddr(u.Hostname())
 	if err != nil || !ip.IsLoopback() {
-		return mailbox{}, errors.New("Mailpit requires a loopback IP literal")
+		return mailbox{}, errors.New("expected a loopback IP literal for Mailpit")
 	}
 	transport := &http.Transport{DialContext: (&net.Dialer{Timeout: 3 * time.Second}).DialContext, DisableKeepAlives: true}
 	client := &http.Client{Transport: transport, Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}

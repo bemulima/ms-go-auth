@@ -129,5 +129,5 @@ func expectInvalidCredential(ctx context.Context, route string, credentials map[
 	if unexpected, parseErr := readSession(raw); parseErr == nil {
 		_, _ = post(ctx, "/revoke", map[string]string{"refresh_token": unexpected.Refresh})
 	}
-	return errors.New("Auth accepted a credential that should have been revoked")
+	return errors.New("revoked credential was accepted by Auth")
 }
