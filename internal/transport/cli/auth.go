@@ -28,6 +28,7 @@ func operations() []operation {
 		{"auth login", "Sign in with {password} and save a new private session file", "email session-out", "input", login},
 		{"auth refresh", "Read {refresh_token} and save rotated credentials in a new private file", "session-out", "input", refresh},
 		{"auth logout", "Read {refresh_token} and revoke the session", "", "input", logout},
+		{"auth revoke-mcp-consent", "Revoke the authenticated student MCP consent for the disposable HTTPS resource", "input", "", revokeMCPConsent},
 	}
 }
 
@@ -198,6 +199,18 @@ func logout(ctx context.Context, v values, in io.Reader) (any, error) {
 		return nil, err
 	}
 	return map[string]string{"status": "revoked"}, nil
+}
+
+func revokeMCPConsent(ctx context.Context, v values, in io.Reader) (any, error) {
+	var p mcpConsentRevocation
+	if err := input(v, in, &p); err != nil {
+		return nil, err
+	}
+	target, err := LoadTarget()
+	if err != nil {
+		return nil, err
+	}
+	return submitMCPConsentRevocation(ctx, target.Mode, target.GatewayURL, p, ownerRequest)
 }
 
 func saveSessionReceipt(ctx context.Context, v values, raw json.RawMessage) (any, error) {

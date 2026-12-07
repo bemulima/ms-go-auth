@@ -29,3 +29,5 @@ This repository owns auth architecture and its HTTP, NATS, and database contract
 - [MCP-53 Student browser OAuth read scopes](mcp53-browser-authorize-source.md) — V0 issuer extended to the three existing, independently consented and RBAC-signed Student read scopes. Write scopes remain denied; source tests NOT_RUN for this extension.
 - [MCP-53 private learning scope ceiling](mcp53-private-learning-scopes.md) — distinct default-OFF `knowledge:read` and `lessons:read`, no automatic grants or runtime activation.
 
+
+- [Disposable Student MCP consent revocation CLI](mcp-consent-revocation-cli.md)

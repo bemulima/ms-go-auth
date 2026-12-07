@@ -95,6 +95,10 @@ func loadBoundTarget(fileVariable, urlVariable string) (TargetBinding, error) {
 
 // OwnerRequest dispatches one request to the configured local owner route.
 func OwnerRequest(ctx context.Context, method, path string, body json.RawMessage, authenticated bool, idempotencyKey ...string) (json.RawMessage, error) {
+	return ownerRequest(ctx, method, path, body, authenticated, 0, idempotencyKey...)
+}
+
+func ownerRequest(ctx context.Context, method, path string, body json.RawMessage, authenticated bool, expectedStatus int, idempotencyKey ...string) (json.RawMessage, error) {
 	var target TargetBinding
 	var err error
 	switch ctx.Value(ownerTargetKey{}) {
@@ -172,7 +176,7 @@ func OwnerRequest(ctx context.Context, method, path string, body json.RawMessage
 		return nil, errors.New("owner request interrupted or unavailable; inspect owner before retry")
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 || (expectedStatus != 0 && resp.StatusCode != expectedStatus) {
 		return nil, &HTTPError{Status: resp.StatusCode}
 	}
 	const max = 8 << 20
