@@ -2,7 +2,7 @@ schema_version: 1
 documentation: docs/database-contract.md
 owner: ms-go-auth
 tables: [auth_user, auth_identity, auth_refresh_token, auth_oauth_transaction, auth_signup_completion, auth_mcp_mentor_client, auth_mcp_mentor_consent, auth_mcp_mentor_code]
-migrations: [0001_init, 0002_seed_auth_users, 0003_oauth_flow, 0004_signup_completion, 0005_email_verified, 0008_mcp_mentor_oauth, 0009_mcp_mentor_offer_scope, 0010_mcp_mentor_workspace_read, 0011_mcp_mentor_skill_draft, 0012_mcp_mentor_authoring, 0013_mcp_mentor_skill_final, 0014_mcp_mentor_management, 0015_mcp_mentor_authored_content_read, 0016_mcp_mentor_cohort_respond, 0017_mcp_mentor_student_feedback, 0018_mcp_mentor_dialog_write, 0020_mcp_mentor_task_assignment]
+migrations: [0001_init, 0002_seed_auth_users, 0003_oauth_flow, 0004_signup_completion, 0005_email_verified, 0008_mcp_mentor_oauth, 0009_mcp_mentor_offer_scope, 0010_mcp_mentor_workspace_read, 0011_mcp_mentor_skill_draft, 0012_mcp_mentor_authoring, 0013_mcp_mentor_skill_final, 0014_mcp_mentor_management, 0015_mcp_mentor_authored_content_read, 0016_mcp_mentor_cohort_respond, 0017_mcp_mentor_student_feedback, 0018_mcp_mentor_dialog_write, 0020_mcp_mentor_task_assignment, 0021_seed_local_admin_verified]
 refresh_rotation:
   isolation: principal_lock_then_conditional_active_session_consume_and_replacement_insert_in_one_postgres_transaction
   replay: rejected
@@ -35,6 +35,7 @@ tarantool_verification:
 
 email_code:
   account_confirmation_column: auth_user.email_verified
+  local_admin_confirmation_migration: 0021_seed_local_admin_verified
   grant: purpose_and_email_bound_single_use_HMAC
   registration: verified_grant_before_principal_creation
   reset: password_update_and_session_revocation_in_one_transaction

@@ -77,6 +77,7 @@ write_compose() {
     'services:' \
     '  postgres:' \
     "    image: $postgres_image" \
+    '    network_mode: none' \
     '    environment:' \
     '      POSTGRES_USER: app' \
     '      POSTGRES_DB: authdb' \
@@ -237,9 +238,11 @@ assert_contains "$local_first" "applied 0004_signup_completion.up.sql"
 assert_contains "$local_first" "applied 0005_email_verified.up.sql"
 assert_contains "$local_first" "applied 0006_cat49_reviewer_pending.up.sql"
 assert_contains "$local_first" "applied 0007_mcp_external_codes.up.sql"
+assert_contains "$local_first" "applied 0021_seed_local_admin_verified.up.sql"
 assert_completion_schema "$local_compose" "$project-local"
 assert_eq "$(query "$local_compose" "$project-local" 'SELECT count(*) FROM auth_user')" "7"
 assert_eq "$(query "$local_compose" "$project-local" "SELECT count(*) FROM auth_user WHERE email = 'student1@example.com'")" "1"
+assert_eq "$(query "$local_compose" "$project-local" 'SELECT email FROM auth_user WHERE email_verified')" "admin@example.com"
 assert_full_migration_inventory "$local_compose" "$project-local" local
 
 local_second=$(run_task "$local_compose" "$project-local" local migrate-up)
@@ -248,6 +251,7 @@ assert_contains "$local_second" "already applied 0004_signup_completion.up.sql"
 assert_contains "$local_second" "already applied 0005_email_verified.up.sql"
 assert_contains "$local_second" "already applied 0006_cat49_reviewer_pending.up.sql"
 assert_contains "$local_second" "already applied 0007_mcp_external_codes.up.sql"
+assert_contains "$local_second" "already applied 0021_seed_local_admin_verified.up.sql"
 assert_eq "$(query "$local_compose" "$project-local" 'SELECT count(*) FROM auth_user')" "7"
 assert_full_migration_inventory "$local_compose" "$project-local" local
 
@@ -257,6 +261,20 @@ assert_contains "$local_status" "applied"
 assert_migration_status "$local_status" "0005_email_verified.up.sql" "applied"
 assert_migration_status "$local_status" "0006_cat49_reviewer_pending.up.sql" "applied"
 assert_migration_status "$local_status" "0007_mcp_external_codes.up.sql" "applied"
+assert_migration_status "$local_status" "0021_seed_local_admin_verified.up.sql" "applied"
+
+# Restore the state of a database that has applied every migration before 0021.
+query "$local_compose" "$project-local" "
+  BEGIN;
+  DELETE FROM auth_schema_migration WHERE name = '0021_seed_local_admin_verified.up.sql';
+  UPDATE auth_user SET email_verified = false WHERE email = 'admin@example.com';
+  COMMIT;
+" >/dev/null
+local_upgrade=$(run_task "$local_compose" "$project-local" local migrate-up)
+assert_contains "$local_upgrade" "already applied 0002_seed_auth_users.up.sql"
+assert_contains "$local_upgrade" "applied 0021_seed_local_admin_verified.up.sql"
+assert_eq "$(query "$local_compose" "$project-local" 'SELECT email FROM auth_user WHERE email_verified')" "admin@example.com"
+assert_full_migration_inventory "$local_compose" "$project-local" local
 
 set +e
 prod_up_output=$(run_task_default_env "$local_compose" "$project-local" migrate-up 2>&1)
@@ -316,6 +334,7 @@ assert_eq "$(query "$prod_compose" "$project-prod" "SELECT to_regclass('public.a
 
 prod_output=$(run_task_default_env "$prod_compose" "$project-prod" migrate-up)
 assert_contains "$prod_output" "skipped local/dev seed 0002_seed_auth_users.up.sql"
+assert_contains "$prod_output" "skipped local/dev seed 0021_seed_local_admin_verified.up.sql"
 assert_contains "$prod_output" "applied 0004_signup_completion.up.sql"
 assert_contains "$prod_output" "applied 0006_cat49_reviewer_pending.up.sql"
 assert_contains "$prod_output" "applied 0007_mcp_external_codes.up.sql"
@@ -328,6 +347,7 @@ assert_contains "$prod_status" "0002_seed_auth_users.up.sql"
 assert_contains "$prod_status" "excluded (production)"
 assert_migration_status "$prod_status" "0004_signup_completion.up.sql" "applied"
 assert_migration_status "$prod_status" "0007_mcp_external_codes.up.sql" "applied"
+assert_migration_status "$prod_status" "0021_seed_local_admin_verified.up.sql" "excluded"
 
 query "$prod_compose" "$project-prod" \
   "INSERT INTO auth_schema_migration (name, checksum, down_checksum, kind) VALUES ('9999_removed.up.sql', repeat('f', 64), repeat('e', 64), 'schema')" >/dev/null
@@ -358,6 +378,7 @@ assert_contains "$legacy_exact_adopt" "applied 0007_mcp_external_codes.up.sql"
 assert_completion_schema "$legacy_compose" "$project-legacy"
 assert_eq "$(query "$legacy_compose" "$project-legacy" 'SELECT count(*) FROM auth_user')" "7"
 assert_full_migration_inventory "$legacy_compose" "$project-legacy" local
+assert_eq "$(query "$legacy_compose" "$project-legacy" 'SELECT email FROM auth_user WHERE email_verified')" "admin@example.com"
 seed_hash=$(file_checksum "$repo_root/migrations/0002_seed_auth_users.up.sql")
 assert_eq "$(query "$legacy_compose" "$project-legacy" "SELECT checksum FROM auth_schema_migration WHERE name = '0002_seed_auth_users.up.sql'")" "$seed_hash"
 

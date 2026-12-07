@@ -14,6 +14,8 @@ The `0002_seed_auth_users` fixture is local-development data, not production dat
 
 Local/dev seed application locks `auth_user` against concurrent writes and preflights all seven canonical `(id,email)` pairs in the same transaction as the seed: each pair may be absent or already exact, but a fixture ID or normalized fixture email mapped to any other identity fails closed. After the seed SQL and again after evidence insertion, all seven exact pairs and the absence of conflicting normalized identities are verified before commit; any mismatch rolls back both seed changes and evidence. A legacy local database containing all seven exact pairs and no evidence is therefore adopted idempotently with the canonical checksum and without duplicate identities. Do not log or expose fixture credential material.
 
+`0021_seed_local_admin_verified` confirms the canonical `admin@example.com` fixture in both fresh and existing `local` or `dev` databases. The migration matches the fixture UUID and email together and changes only `auth_user.email_verified`. Its rollback preserves the confirmation because the account may have been confirmed independently before this migration.
+
 Downstream infrastructure for the local alpha stack must use this canonical invocation:
 
 ```sh
@@ -44,9 +46,10 @@ owner migration task before starting the application process.
 
 ## Disposable migration verification
 
-`task migration-integration-test` keeps the existing local, production-mode and
-legacy migration scenarios in three unique disposable Compose projects with no
-published ports. `.ai/testing/provisioners/auth-postgres-migration.v1.json` pins
+`task migration-integration-test` runs the local, production-mode and legacy
+migration scenarios in three unique disposable Compose projects. Their PostgreSQL
+containers use Unix sockets and need no Docker networks or published ports.
+`.ai/testing/provisioners/auth-postgres-migration.v1.json` pins
 the PostgreSQL image digest, Docker Engine 29.8.1 and Compose 5.5.1; the testing
 manifest binds its exact SHA256. Both CI workflows install the matching tools
 and verify the Compose release asset checksum before execution.
@@ -64,8 +67,7 @@ The harness clears ambient native migration endpoint overrides and fixes its
 disposable database/user/service identity. It watches the original Task parent
 and reaps owned provisioner children on cancellation. Canonical migration and
 SQL commands also watch that parent, including inside shell substitutions;
-they stop their own child process groups before fixture cleanup. The existing
-migration SQL, scenarios and assertions are unchanged.
+they stop their own child process groups before fixture cleanup.
 
 ## Durable signup completion
 
