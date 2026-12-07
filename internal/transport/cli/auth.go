@@ -29,6 +29,8 @@ func operations() []operation {
 		{"auth refresh", "Read {refresh_token} and save rotated credentials in a new private file", "session-out", "input", refresh},
 		{"auth logout", "Read {refresh_token} and revoke the session", "", "input", logout},
 		{"auth revoke-mcp-consent", "Revoke the authenticated student MCP consent for the disposable HTTPS resource", "input", "", revokeMCPConsent},
+		{"auth prepare-mcp-fixture", "Prepare a disposable public MCP client and consent", "input", "", mcpFixture(false)},
+		{"auth disable-mcp-fixture", "Disable the exact disposable public MCP client and consent", "input", "", mcpFixture(true)},
 	}
 }
 

@@ -33,3 +33,6 @@ commands:
   - {name: run-native, run: 'task run:native', requires_approval: true, risk: lifecycle}
 
   - {name: external-google-boundary, run: 'AUTH_SMOKE_SERVE_EXTERNAL_ONLY=true go test -tags=integration ./test/integration -run "^TestAuthSmokeServe$" -count=1 -timeout=35m', requires_approval: true, risk: disposable-integration-fixture}
+
+  - {name: mcp-fixture-prepare, run: "go run ./cmd/ms-go-auth-cli auth prepare-mcp-fixture --input=-", requires_approval: true, risk: disposable-integration-fixture}
+  - {name: mcp-fixture-disable, run: "go run ./cmd/ms-go-auth-cli auth disable-mcp-fixture --input=-", requires_approval: true, risk: disposable-integration-fixture}

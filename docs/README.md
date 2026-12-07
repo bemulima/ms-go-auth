@@ -31,3 +31,5 @@ This repository owns auth architecture and its HTTP, NATS, and database contract
 
 
 - [Disposable Student MCP consent revocation CLI](mcp-consent-revocation-cli.md)
+
+- [Disposable public MCP fixture operator](mcp-fixture-operator.md)
