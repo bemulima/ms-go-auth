@@ -1,0 +1,2 @@
+-- Preserve confirmation on rollback. The fixture may already have been verified
+-- before this migration, and removing the migration does not undo that proof.
