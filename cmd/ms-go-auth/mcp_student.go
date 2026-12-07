@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"sort"
 	"time"
 
 	"github.com/example/auth-service/config"
@@ -91,7 +92,7 @@ func enableMCPStudentAccess(e *echo.Echo, cfg *config.Config, db *gorm.DB, nc *n
 	if err != nil {
 		return errors.New("MCP external JWT issuer unavailable")
 	}
-	scopes := approvedMCPStudentScopeCeiling(cfg.MCPWriteScopesEnabled, cfg.MCPPrivateLearningReadScopesEnabled)
+	scopes := approvedMCPStudentScopeCeilingWithHelp(cfg.MCPWriteScopesEnabled, cfg.MCPPrivateLearningReadScopesEnabled, cfg.MCPHelpReadScopesEnabled)
 	composer := &usecase.MCPExternalGrantComposer{
 		Reader:               repo.NewMCPExternalAuthGrantRepository(db),
 		RoleProofSigner:      roleSigner,
@@ -163,4 +164,15 @@ func enableMCPStudentAccess(e *echo.Echo, cfg *config.Config, db *gorm.DB, nc *n
 	// Browser GET and metadata remain disabled unless explicitly configured;
 	// all codes and OAuth access still require Auth-owned consent and fresh RBAC.
 	return nil
+}
+
+// Help adds an explicit read-only request ceiling, not a default grant.
+// Current client, consent, RBAC proof and revocation gates are unchanged.
+func approvedMCPStudentScopeCeilingWithHelp(includeMutations, includePrivate, includeHelp bool) []string {
+	scopes := append([]string(nil), approvedMCPStudentScopeCeiling(includeMutations, includePrivate)...)
+	if includeHelp {
+		scopes = append(scopes, "help:read", "help:search")
+		sort.Strings(scopes)
+	}
+	return scopes
 }
