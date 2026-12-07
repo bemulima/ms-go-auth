@@ -89,7 +89,10 @@ func TestSeedRecoversLostStartResponseFromMatchingMailWithoutResending(t *testin
 			}))
 			defer server.Close()
 
-			dir := t.TempDir()
+			dir, err := os.MkdirTemp(t.TempDir(), "state-")
+			if err != nil {
+				t.Fatal(err)
+			}
 			binding := filepath.Join(dir, "target")
 			data, err := json.Marshal(TargetBinding{GatewayURL: server.URL, Mode: "disposable", Namespace: "recovery"})
 			if err != nil {
