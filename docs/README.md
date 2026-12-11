@@ -14,6 +14,7 @@ This repository owns auth architecture and its HTTP, NATS, and database contract
 - [Native development](native-development.md)
 
 - [Verification storage](verification-storage.md)
+- [TEST student fixture inspection](fixture-inspection.md) (internal source only)
 
 ## Proposals (not active contracts)
 
