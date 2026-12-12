@@ -2,14 +2,20 @@ package repo
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/sha256"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/example/auth-service/internal/domain"
+	"github.com/example/auth-service/internal/usecase/fixture"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 )
@@ -154,5 +160,63 @@ func TestFixtureReader(t *testing.T) {
 				t.Fatal("nested transaction accepted")
 			}
 		})
+	}
+}
+
+func TestSignedAdmissionUsesReadOnlySnapshot(t *testing.T) {
+	f := &fixtureDriver{}
+	db := sql.OpenDB(f)
+	defer db.Close()
+	conn, err := gorm.Open(postgres.New(postgres.Config{Conn: db}), &gorm.Config{DisableAutomaticPing: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader, err := NewFixtureReader(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(priv)
+	now := time.Now().Unix()
+	g := fixture.Grant{Schema: "fixture.test.v1", IssuedAt: now, ExpiresAt: now + 60, Scope: fixture.Scope{
+		Namespace: "erl-fixture", RunID: strings.Repeat("1", 32), AuthRevision: strings.Repeat("a", 40), UserRevision: strings.Repeat("b", 40),
+		DataSHA256: strings.Repeat("c", 64), Action: "seed", Status: "ACTIVE", FixtureSHA256: "14e78b71c63069a3e97f17bd8b1951137fab84237c0dc25869cf12a4bfac5598"}}
+	obs := fixture.Observation{Scope: g.Scope, Tier: "TEST", Role: "student", Isolated: true, DataReady: true}
+	inspector, err := fixture.NewInspector(pub, func(context.Context) (fixture.Observation, error) { return obs, nil }, reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(g)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	authority, signer, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(signer)
+	lease := strings.Repeat("3", 64)
+	// Render the owner decision independently of the inspector's encoder.
+	message := fmt.Sprintf(`{"schema":"fixture.approval.v1","owner":"ms-go-auth","lease_sha256":"%s","grant_key_sha256":"%x","permission":"student.seed","before":"ABSENT","grant":%s}`, lease, sha256.Sum256(pub), raw)
+	approval := ed25519.Sign(signer, []byte(message))
+	defer clear(approval)
+	reads := 0
+	admission, err := inspector.BindAdmission(authority, func(context.Context) (string, []byte, error) { reads++; return lease, approval, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := admission.Read(ctx, raw, ed25519.Sign(priv, raw), lease, "student", fixtureMail, []byte("synthetic-test-only"))
+
+	if err != nil || state != "ABSENT" || reads != 2 || f.reads != 2 || !f.committed || !f.opts.ReadOnly || f.opts.Isolation != driver.IsolationLevel(sql.LevelRepeatableRead) {
+		t.Fatal("missing verified read-only snapshot")
+	}
+	f.commitFailure = true
+	if state, err = admission.Read(ctx, raw, ed25519.Sign(priv, raw), lease, "student", fixtureMail, []byte("synthetic-test-only")); err == nil || state != "UNKNOWN" {
+		t.Fatal("lost commit reported as absence")
 	}
 }
