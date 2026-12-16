@@ -16,7 +16,7 @@ import (
 
 	broker "github.com/example/auth-service/internal/infrastructure/messaging/nats"
 	store "github.com/example/auth-service/internal/infrastructure/persistence/tarantool"
-	"github.com/example/auth-service/internal/usecase/verification"
+	"github.com/example/auth-service/internal/usecase"
 	"github.com/nats-io/nats.go"
 	"gorm.io/gorm"
 )
@@ -33,11 +33,13 @@ type SignupTarget struct {
 
 // SignupMaterial is provided privately only for seed. Never serialize it.
 type SignupMaterial struct {
-	StoreUser, StorePassword, RoleSigningKey string
+	StoreUser, StorePassword, RoleSigningKey, EmailCodeKey string
 }
 
 func (SignupMaterial) MarshalJSON() ([]byte, error) { return nil, denied }
 func (SignupMaterial) Format(s fmt.State, _ rune)   { _, _ = s.Write([]byte("[redacted]")) }
+
+func (Owner) Format(s fmt.State, _ rune) { _, _ = s.Write([]byte("[redacted]")) }
 
 type ObserveSignup func(context.Context) (SignupTarget, error)
 
@@ -55,7 +57,7 @@ func (t SignupTarget) valid(seed bool, m SignupMaterial, c Config) bool {
 	if !seed {
 		return m == (SignupMaterial{}) && t.RolePublic == [32]byte{}
 	}
-	if !testUser.MatchString(m.StoreUser) || m.StorePassword == "" || len(m.RoleSigningKey) != base64.StdEncoding.EncodedLen(ed25519.PrivateKeySize) {
+	if len(m.EmailCodeKey) < 32 || m.EmailCodeKey == m.RoleSigningKey || m.EmailCodeKey == m.StorePassword || !testUser.MatchString(m.StoreUser) || m.StorePassword == "" || len(m.RoleSigningKey) != base64.StdEncoding.EncodedLen(ed25519.PrivateKeySize) {
 		return false
 	}
 	for _, k := range []ed25519.PublicKey{c.GrantKey, c.OwnerKey, c.PeerKey} {
@@ -75,23 +77,21 @@ func (t SignupTarget) valid(seed bool, m SignupMaterial, c Config) bool {
 
 type signupPorts struct {
 	current func(context.Context) bool
-	proof   Proof
+	seed    bool
 	roles   Roles
 }
 
-func (p *signupPorts) ConsumeSignupProof(ctx context.Context, email, code, op string) (*ProofReceipt, error) {
-	if p.proof == nil || !p.current(ctx) {
-		return nil, denied
-	}
-	r, e := p.proof.ConsumeSignupProof(ctx, email, code, op)
-	if e != nil || r == nil || !p.current(ctx) {
-		return nil, denied
-	}
-	return r, nil
+// BindRuntime never accepts a legacy verification proof.
+func (p *signupPorts) ConsumeSignupProof(context.Context, string, string, string) (*ProofReceipt, error) {
+	return nil, denied
+}
+
+func (m SignupMaterial) RegistrationFingerprint(grant string) (string, error) {
+	return usecase.TestRegistrationFingerprint(m.EmailCodeKey, grant)
 }
 
 func (p *signupPorts) AssignSignupRole(ctx context.Context, id, op string) error {
-	if p.proof == nil || !p.current(ctx) || p.roles.AssignSignupRole(ctx, id, op) != nil || !p.current(ctx) {
+	if !p.seed || !p.current(ctx) || p.roles.AssignSignupRole(ctx, id, op) != nil || !p.current(ctx) {
 		return denied
 	}
 	return nil
@@ -175,17 +175,15 @@ func BindRuntime(ctx context.Context, db *gorm.DB, c Config, expected SignupTarg
 		if e != nil {
 			return nil, nil, denied
 		}
-		p.proof = verification.NewService(client, signupOptions())
+		p.seed = true
+		owner.emailStore = client
+		owner.emailKey = m.EmailCodeKey
 	}
 	if !current(ctx) || !nc.IsConnected() {
 		return nil, nil, denied
 	}
 	success = true
 	return owner, closeAll, nil
-}
-
-func signupOptions() verification.Options {
-	return verification.Options{SignupCodeTTL: 5 * time.Minute, SignupHardTTL: 24 * time.Hour, EmailCodeTTL: 5 * time.Minute, EmailHardTTL: 24 * time.Hour}
 }
 
 func runtimeGuard(ctx context.Context, c *Config, initial Observation, expected SignupTarget, observe ObserveSignup) (func(context.Context) bool, func()) {

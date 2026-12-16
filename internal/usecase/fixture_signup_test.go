@@ -105,9 +105,8 @@ func (d *signedReservation) ApplyFixture(ctx context.Context, c fixture.Change) 
 	return e
 }
 
-func TestSignedFixtureSignup(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
+func signedSignupCase(t *testing.T, ctx context.Context, fingerprint string) (TestSignup, fixture.Change, []byte, *signedReservation, *t16Fixture, *int) {
+	t.Helper()
 	const changeID = "11111111-1111-4111-8111-111111111111"
 	f := newT16(t)
 	d := &signedReservation{store: f.store}
@@ -134,7 +133,7 @@ func TestSignedFixtureSignup(t *testing.T) {
 	}
 
 	file := []byte(`{"password":"t16-private-test-password"}`)
-	r := fixture.Reviewed{Target: &fixture.Target{}, Principal: changeID, Variables: strings.Repeat("1", 64), Password: fmt.Sprintf("%x", sha256.Sum256(file)), Operation: "33333333-3333-4333-8333-333333333333", ProofFingerprint: signupProofFingerprint("student@example.test", "synthetic")}
+	r := fixture.Reviewed{Target: &fixture.Target{}, Principal: changeID, Variables: strings.Repeat("1", 64), Password: fmt.Sprintf("%x", sha256.Sum256(file)), Operation: "33333333-3333-4333-8333-333333333333", ProofFingerprint: fingerprint}
 	sign := func(o string, k ed25519.PrivateKey) []byte {
 		return ed25519.Sign(k, []byte(fmt.Sprintf(`{"owner":"ms-go-%s","decision":{"schema":"fixture.change.v1","lease_sha256":"%s","grant_key_sha256":"%s","variables_sha256":"%s","password_sha256":"%s","before":"%s","after":"%s","grant":%s}}`, o, lease, key, r.Variables, r.Password, before, after, raw)))
 	}
@@ -157,13 +156,20 @@ func TestSignedFixtureSignup(t *testing.T) {
 		}
 		return nil
 	}}
+	return service, c, file, d, f, &calls
+}
+func TestSignedFixtureSignup(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	service, c, file, d, f, calls := signedSignupCase(t, ctx, signupProofFingerprint("student@example.test", "synthetic"))
+	changeID := c.Allocation().Principal
 	if service.Seed(ctx, c, "synthetic", []byte(`{"password":"different"}`)) == nil || d.used || f.proof.calls != 0 {
 		t.Fatal("unreviewed input reached reservation")
 	}
-	if service.Seed(ctx, c, "synthetic", file) != nil || !d.used || calls != 1 || !f.roles.ids[changeID] {
+	if service.Seed(ctx, c, "synthetic", file) != nil || !d.used || *calls != 1 || !f.roles.ids[changeID] {
 		t.Fatal("signed signup failed")
 	}
-	if service.Seed(ctx, c, "synthetic", file) == nil || calls != 1 || f.proof.calls != 1 {
+	if service.Seed(ctx, c, "synthetic", file) == nil || *calls != 1 || f.proof.calls != 1 {
 		t.Fatal("duplicate completion")
 	}
 }

@@ -45,6 +45,8 @@ type Config struct {
 	Roles                       Roles
 }
 type Owner struct {
+	emailStore         domain.VerificationRepository
+	emailKey           string
 	pool               *sql.DB
 	grant, owner, peer ed25519.PublicKey
 	reader             *fixture.AdmissionReader
@@ -148,6 +150,9 @@ func (o *Owner) Seed(ctx context.Context, raw, sig []byte, lease, key, email, id
 	s := o.signup
 	s.Reservation = reservation{o.target, check}
 	s.CreateProfile = profile
+	if o.emailStore != nil {
+		return s.SeedEmail(ctx, c, proof, file, o.emailKey, o.emailStore)
+	}
 	return s.Seed(ctx, c, proof, file)
 }
 func (o *Owner) student(ctx context.Context, principal string) error {

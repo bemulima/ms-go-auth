@@ -9,11 +9,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/netip"
+	"strings"
 	"testing"
-	"time"
 
 	broker "github.com/example/auth-service/internal/infrastructure/messaging/nats"
-	"github.com/example/auth-service/internal/usecase/verification"
 )
 
 func TestSignupTarget(t *testing.T) {
@@ -22,7 +21,7 @@ func TestSignupTarget(t *testing.T) {
 		t.Fatal(e)
 	}
 	target := SignupTarget{[32]byte{4}, netip.MustParsePrefix("10.20.30.0/24"), netip.MustParseAddr("10.20.30.2"), netip.MustParseAddr("10.20.30.3"), [32]byte(pub)}
-	m := SignupMaterial{"test_0123456789abcdef", "synthetic", base64.StdEncoding.EncodeToString(priv)}
+	m := SignupMaterial{"test_0123456789abcdef", "synthetic", base64.StdEncoding.EncodeToString(priv), strings.Repeat("x", 32)}
 	if !target.valid(true, m, Config{}) || target.valid(false, m, Config{}) || target.valid(true, m, Config{OwnerKey: pub}) {
 		t.Fatal("key scope")
 	}
@@ -42,6 +41,7 @@ func TestSignupTarget(t *testing.T) {
 		func(x *SignupTarget, _ *SignupMaterial) { x.RolePublic[1] ^= 1 },
 		func(_ *SignupTarget, y *SignupMaterial) { y.StoreUser = "admin" },
 		func(_ *SignupTarget, y *SignupMaterial) { y.StorePassword = "" },
+		func(_ *SignupTarget, y *SignupMaterial) { y.EmailCodeKey = "" },
 		func(_ *SignupTarget, y *SignupMaterial) { y.RoleSigningKey = "" },
 		func(_ *SignupTarget, y *SignupMaterial) {
 			bad := append([]byte(nil), priv...)
@@ -61,15 +61,8 @@ func TestSignupTarget(t *testing.T) {
 	}
 }
 
-type signupFixture struct{ calls, assignments, reads int }
+type signupFixture struct{ assignments, reads int }
 
-func (f *signupFixture) Execute(_ context.Context, a string, v []interface{}) ([]interface{}, error) {
-	if a != "signup_consume" || len(v) != 6 || v[5] != int64(86400) {
-		return nil, denied
-	}
-	f.calls++
-	return []interface{}{"ok", []interface{}{v[2], v[0], v[3], "synthetic", time.Now().Unix() + 120}}, nil
-}
 func (f *signupFixture) AssignSignupRole(context.Context, string, string) error {
 	f.assignments++
 	return nil
@@ -98,9 +91,9 @@ func TestSignupPorts(t *testing.T) {
 	if ok, e := p.CheckRole(ctx, id, "student"); e != nil || !ok {
 		t.Fatal("student")
 	}
-	p.proof = verification.NewService(f, signupOptions())
-	if r, e := p.ConsumeSignupProof(ctx, email, "1234", id); e != nil || r.OperationID != id || r.Email != email {
-		t.Fatal("receipt")
+	p.seed = true
+	if _, e := p.ConsumeSignupProof(ctx, email, "1234", id); e == nil {
+		t.Fatal("legacy fallback")
 	}
 	if p.AssignSignupRole(ctx, "student", id) != nil {
 		t.Fatal("assignment")
@@ -115,7 +108,7 @@ func TestSignupPorts(t *testing.T) {
 	if ok, e := p.CheckRole(ctx, id, "student"); e == nil || ok {
 		t.Fatal("stale read")
 	}
-	if f.calls != 1 || f.assignments != 1 || f.reads != 1 {
+	if f.assignments != 1 || f.reads != 1 {
 		t.Fatal("unexpected calls")
 	}
 	p.current = func(context.Context) bool { live = !live; return live }
@@ -158,7 +151,11 @@ func TestRuntimeGuardRevoked(t *testing.T) {
 }
 
 func TestMaterialRedacted(t *testing.T) {
-	m := SignupMaterial{"test", "synthetic", "synthetic"}
+	o := Owner{emailKey: "synthetic"}
+	if fmt.Sprintf("%+v %#v", o, &o) != "[redacted] [redacted]" {
+		t.Fatal("owner format")
+	}
+	m := SignupMaterial{"test", "synthetic", "synthetic", "synthetic"}
 	if _, err := json.Marshal(m); err == nil {
 		t.Fatal("json")
 	}

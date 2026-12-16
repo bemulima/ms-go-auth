@@ -35,10 +35,17 @@ synthetic verification repository and role acknowledgements.
 BindRuntime requires a dedicated, already attested TEST pool, the current
 parent operation and its reviewed internal IPv4 /24. The supervisor must
 recheck container IDs and literal addresses on that same network, the
-lease, the app defaults for verification timeouts and the fixed RBAC
-subjects. For seed only, supply the TEST store principal and the signup
+lease and the fixed RBAC subjects. For seed only, supply the TEST store principal and the signup
 signing key matching the independently reviewed RBAC public key. The
-adapter consumes an existing signup proof. It never issues a code.
+adapter needs the same TEST email-code HMAC key as Auth. Pass only the
+registration grant returned by VerifyEmailCode after normal email verification.
+Use RegistrationFingerprint to bind the reviewed allocation to that grant.
+The adapter calls grant_consume once for registration after reserving the
+reviewed decision, operation and UUID. It never accepts a raw email code
+as a grant, requests another code, issues tokens or retries a failed write.
+A failure after reservation requires reconciliation even if no user exists.
+The signed fixture only tests the store contract using a synthetic repository.
+Real email delivery and the TEST cluster still require independent validation.
 For activation or reuse omit the material and public key. These actions
 only read the student role. Close the clients on exit, including failure.
 No automatic retry. A lost acknowledgement requires reconciliation.

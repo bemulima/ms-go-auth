@@ -15,4 +15,4 @@ migrate-down:
 
 .PHONY: erl-signup-unit
 erl-signup-unit:
-	GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOCACHE="$(CURDIR)/.cache/go-build" go test -count=1 -tags erl_test_owner ./pkg/erltest
+	GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOCACHE="$(CURDIR)/.cache/go-build" go test -count=1 -tags erl_test_owner -run "SignupTarget|SignupPorts|RuntimeGuardRevoked|MaterialRedacted|SignedEmailRegistration|SignedFixtureSignup" ./pkg/erltest ./internal/usecase
