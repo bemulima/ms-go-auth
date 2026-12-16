@@ -15,4 +15,8 @@ migrate-down:
 
 .PHONY: erl-signup-unit
 erl-signup-unit:
-	GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOCACHE="$(CURDIR)/.cache/go-build" go test -count=1 -tags erl_test_owner -run "SignupTarget|SignupPorts|RuntimeGuardRevoked|MaterialRedacted|SignedEmailRegistration|SignedFixtureSignup" ./pkg/erltest ./internal/usecase
+	GOFLAGS= GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOCACHE="$(CURDIR)/.cache/go-build" go test -count=1 -tags erl_test_owner -run "SignupTarget|SignupPorts|RuntimeGuardRevoked|MaterialRedacted|SignedEmailRegistration|SignedFixtureSignup" ./pkg/erltest ./internal/usecase
+
+.PHONY: erl-owner-unit
+erl-owner-unit:
+	GOFLAGS= GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOCACHE="$(CURDIR)/.cache/go-build" go test -count=1 -tags erl_test_owner -run '^Test(LocalFixtureTransaction|OwnerChange|FixtureSignupRequiresCredential|FixtureSignupCompletion|SignedFixtureSignup|SignedEmailRegistration|SignupTarget|SignupPorts|RuntimeGuardRevoked|MaterialRedacted)$$' ./internal/usecase/fixture ./internal/infrastructure/persistence/postgres ./internal/usecase ./pkg/erltest

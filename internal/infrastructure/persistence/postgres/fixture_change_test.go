@@ -1,3 +1,5 @@
+//go:build erl_test_owner
+
 package repo
 
 import (

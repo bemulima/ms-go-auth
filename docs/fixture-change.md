@@ -49,3 +49,5 @@ Real email delivery and the TEST cluster still require independent validation.
 For activation or reuse omit the material and public key. These actions
 only read the student role. Close the clients on exit, including failure.
 No automatic retry. A lost acknowledgement requires reconciliation.
+
+Run `make erl-owner-unit` for the TEST decision code and its tests. The default server build excludes these files.
