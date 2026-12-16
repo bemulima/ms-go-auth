@@ -16,3 +16,13 @@ On ambiguity do not retry. Under a fresh read authorization, reconstruct
 ReceiptQuery from the protected intent and confirm the local commit. Missing or
 conflicting evidence is inconclusive. Require separate business readback from
 both owners before reporting success. No secret values belong in the journal.
+
+## Joint owner build
+
+The private Go composition in `pkg/erltest` requires the build tag
+`erl_test_owner`. Normal server builds do not import it. Bind one attested
+TEST pool per service. The supervisor must supply independently verified
+keys, a durable intent and exclusive lease. Recheck the joint decision at
+the commit boundary. Readback within the same operation must retain the
+same pools and lease. Separate recovery requires a fresh read decision
+for the original run. No CLI, HTTP or NATS endpoint is added.

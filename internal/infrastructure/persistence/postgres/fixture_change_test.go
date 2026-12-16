@@ -179,13 +179,13 @@ func TestLocalFixtureTransaction(t *testing.T) {
 			receipt := ReceiptQuery{c.DecisionID(), lease, changeID, g.Action, target.Identity()}
 			read := func(context.Context) (ReceiptQuery, error) { return receipt, nil }
 			wrong, _ := BindFixtureTarget(db)
-			if wrong.ApplyFixture(ctx, c) == nil || d.marked {
+			if wrong.ApplyChecked(ctx, c, func() bool { return true }) == nil || d.marked {
 				t.Fatal("foreign target")
 			}
 			if target.ConfirmFixtureCommit(ctx, read) == nil {
 				t.Fatal("missing receipt accepted")
 			}
-			err = target.ApplyFixture(ctx, c)
+			err = target.ApplyChecked(ctx, c, func() bool { return true })
 			if mode == "revoked" || mode == "conflict" {
 				if err == nil || !d.rollback || d.committed || !d.marked || mode == "revoked" && !d.mutated {
 					t.Fatal("missing rollback", err, d)
@@ -229,7 +229,7 @@ func TestLocalFixtureTransaction(t *testing.T) {
 					t.Fatal("accepted foreign receipt", field)
 				}
 			}
-			if mode != "lost" && target.ApplyFixture(ctx, c) == nil {
+			if mode != "lost" && target.ApplyChecked(ctx, c, func() bool { return true }) == nil {
 				t.Fatal("replay")
 			}
 		})

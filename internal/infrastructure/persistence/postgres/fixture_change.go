@@ -34,10 +34,16 @@ func BindFixtureTarget(db *gorm.DB) (*FixtureTarget, error) {
 }
 func (t *FixtureTarget) Identity() *fixture.Target { return t.id }
 
-// ApplyFixture is a local commit only. Never retry a failed or uncertain commit.
+// ApplyChecked is a local commit only. Never retry a failed or uncertain commit.
 // The supervisor must hold the exclusive lease and bind a dedicated TEST pool.
 // Reserve signup only. Proof consumption, role assignment and completion remain mandatory.
-func (t *FixtureTarget) ApplyFixture(ctx context.Context, c fixture.Change) error {
+// ApplyChecked rechecks the supervisor inside the same transaction, after
+// the conditional owner write but before either it or the marker can commit.
+func (t *FixtureTarget) ApplyChecked(ctx context.Context, c fixture.Change, check func() bool) error {
+	if check == nil {
+		return errFixtureChange
+	}
+
 	if t == nil || t.id == nil || t.id != c.Allocation().Target {
 		return errFixtureChange
 	}
@@ -66,7 +72,7 @@ func (t *FixtureTarget) ApplyFixture(ctx context.Context, c fixture.Change) erro
 		if err != nil || op == nil || op.State != domain.SignupPending || op.Email != c.Email() || op.PrincipalID != r.Principal || op.OperationID != r.Operation || op.ProofFingerprint != r.ProofFingerprint {
 			return errFixtureChange
 		}
-		if !c.Current(ctx) {
+		if !c.Current(ctx) || !check() || !c.Current(ctx) {
 			return errFixtureChange
 		}
 		return nil
