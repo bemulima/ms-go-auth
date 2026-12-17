@@ -1,6 +1,6 @@
 //go:build erl_student_test
 
-// Package erlstudent exposes only a signed absence check to the TEST supervisor.
+// Package erlstudent provides signed Student operations to the TEST supervisor.
 package erlstudent
 
 import (
