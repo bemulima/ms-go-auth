@@ -14,6 +14,7 @@ This repository owns auth architecture and its HTTP, NATS, and database contract
 - [Native development](native-development.md)
 
 - [Verification storage](verification-storage.md)
+- [TEST student fixture inspection](fixture-inspection.md) (internal source only)
 
 ## Proposals (not active contracts)
 
@@ -29,3 +30,40 @@ This repository owns auth architecture and its HTTP, NATS, and database contract
 - [MCP-53 Student browser OAuth read scopes](mcp53-browser-authorize-source.md) — V0 issuer extended to the three existing, independently consented and RBAC-signed Student read scopes. Write scopes remain denied; source tests NOT_RUN for this extension.
 - [MCP-53 private learning scope ceiling](mcp53-private-learning-scopes.md) — distinct default-OFF `knowledge:read` and `lessons:read`, no automatic grants or runtime activation.
 
+
+### Student в изолированном TEST
+
+`make erl-student-unit` проверяет транспорт сборки `erl_student_test`
+на локальном HTTP-сервере. Сценарий `erl-student.v1` использует логику
+`user seed` только для создания student со статусом NEW_USER. В обычном CLI
+остаются адреса loopback. У транспорта нет параметров CLI для передачи
+адресов или запуска на стенде. Сверка плана не заменяет решение владельца.
+До подключения защищённого исполнителя доступна только проверка на фикстурах.
+При существующей контрольной точке автоматический повтор запрещён.
+Состояние revoking требует сверки отзыва сеанса без повторной регистрации.
+
+В сборке с тегом `erl_student_test` пакет `pkg/erltest` предоставляет
+`PrepareStudent`. Оператор передаёт канонический JSON, закреплённые SHA-256
+транспорта и решения, отдельный приватный каталог и доверенный StudentAuthority.
+Метод Check сверяет допуск и сеть. Метод Consume обязан атомарно погасить
+решение для всех экземпляров исполнителя до первого запроса. Локальная
+защита от второго вызова действует только на копии одной операции.
+При любом неопределённом исходе нужна сверка журнала владельца.
+
+### ERL-86 · Student в TEST
+
+Только сборка `erl_student_test` содержит `pkg/erlstudent.Open`. Владелец
+передаёт действующий допуск #87, независимую проверку изоляции и полномочий,
+проверку роли student по UUID и закрытый Unix listener `api.sock` в каталоге
+владельца с правами 0700. Для сокета нужны права 0600. Вызывать `Serve`
+можно только в отдельном доверенном процессе TEST. У обычных серверов
+публичные маршруты не меняются.
+
+`Attest` подписывает только текущую локально согласованную область допуска.
+Каждому запросу соответствует новое значение challenge. Поле run_id равно
+первым 32 шестнадцатеричным знакам SHA-256 компактного массива JSON
+`["erl-student-<action>.v1",plan_sha256,lease_sha256]`, где action берётся из
+подписанного Grant. Для чтения используется reuse. При смене статуса
+требуется новое чтение с актуальным статусом. Запрос не задаёт ключи,
+пул БД, одобрение, почту или пароль.
+Auth проверяет отзыв временного сеанса и совпадение учётной записи по UUID.

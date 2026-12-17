@@ -97,13 +97,25 @@ func loadBoundTarget(fileVariable, urlVariable string) (TargetBinding, error) {
 func OwnerRequest(ctx context.Context, method, path string, body json.RawMessage, authenticated bool, idempotencyKey ...string) (json.RawMessage, error) {
 	var target TargetBinding
 	var err error
-	switch ctx.Value(ownerTargetKey{}) {
-	case "auth":
-		target, err = loadBoundTarget("DEVCLI_AUTH_TARGET_FILE", "DEVCLI_AUTH_URL")
-	case "admin":
-		target, err = loadBoundTarget("DEVCLI_ADMIN_TARGET_FILE", "DEVCLI_ADMIN_URL")
-	default:
-		target, err = LoadTarget()
+	network, _ := ctx.Value(seedNetworkKey{}).(*seedNetwork)
+	if network != nil {
+		target = network.gateway
+		switch ctx.Value(ownerTargetKey{}) {
+		case "auth":
+			target.GatewayURL = network.auth
+		case nil:
+		default:
+			return nil, errors.New("owner unavailable for seed")
+		}
+	} else {
+		switch ctx.Value(ownerTargetKey{}) {
+		case "auth":
+			target, err = loadBoundTarget("DEVCLI_AUTH_TARGET_FILE", "DEVCLI_AUTH_URL")
+		case "admin":
+			target, err = loadBoundTarget("DEVCLI_ADMIN_TARGET_FILE", "DEVCLI_ADMIN_URL")
+		default:
+			target, err = LoadTarget()
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -131,7 +143,7 @@ func OwnerRequest(ctx context.Context, method, path string, body json.RawMessage
 	}
 	if authenticated {
 		token, ok := ctx.Value(accessTokenContextKey{}).(string)
-		if !ok {
+		if !ok && network == nil {
 			token = os.Getenv("DEVCLI_ACCESS_TOKEN")
 		}
 		if token == "" || strings.ContainsAny(token, " \t\r\n") {
@@ -149,24 +161,29 @@ func OwnerRequest(ctx context.Context, method, path string, body json.RawMessage
 		}
 		req.Header.Set("Idempotency-Key", key)
 	}
-	// Never send a credential through a proxy or follow redirects. Pin localhost
-	// to a loopback socket even if the machine's name resolver has been changed.
-	dialer := &net.Dialer{Timeout: 5 * time.Second}
-	transport := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-		host, port, err := net.SplitHostPort(addr)
-		if err != nil {
-			return nil, err
-		}
-		if host == "localhost" {
-			host = "127.0.0.1"
-		}
-		ip, err := netip.ParseAddr(host)
-		if err != nil || !ip.IsLoopback() {
-			return nil, errors.New("non-loopback connection")
-		}
-		return dialer.DialContext(ctx, network, net.JoinHostPort(host, port))
-	}, DisableKeepAlives: true}
-	client := &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	var client *http.Client
+	if network != nil {
+		client = network.box.client
+	} else {
+		// Never send a credential through a proxy or follow redirects. Pin localhost
+		// to a loopback socket even if the machine's name resolver has been changed.
+		dialer := &net.Dialer{Timeout: 5 * time.Second}
+		transport := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			if host == "localhost" {
+				host = "127.0.0.1"
+			}
+			ip, err := netip.ParseAddr(host)
+			if err != nil || !ip.IsLoopback() {
+				return nil, errors.New("non-loopback connection")
+			}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(host, port))
+		}, DisableKeepAlives: true}
+		client = &http.Client{Transport: transport, Timeout: 30 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, errors.New("owner request interrupted or unavailable; inspect owner before retry")
