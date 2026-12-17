@@ -24,3 +24,7 @@ erl-owner-unit:
 .PHONY: erl-student-unit
 erl-student-unit:
 	GOFLAGS= GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOCACHE="$(CURDIR)/.cache/go-build" go test -race -count=1 -tags erl_student_test ./internal/transport/cli ./pkg/erltest
+
+.PHONY: erl-student-absence-unit
+erl-student-absence-unit:
+	GOFLAGS= GOENV=off GOWORK=off GOPROXY=off GOSUMDB=off GOTOOLCHAIN=local GOCACHE="$(CURDIR)/.cache/go-build" go test -count=1 -tags erl_student_test ./pkg/erlstudent ./internal/usecase/fixture
