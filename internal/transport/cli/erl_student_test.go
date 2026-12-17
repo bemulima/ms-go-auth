@@ -94,29 +94,26 @@ func checkRegistration(t *testing.T, failRevoke bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	n, err := p.network(ctx, studentPin, root, func(_ context.Context, b studentPlan) error {
-		checks.Add(1)
-		if b != p {
-			return errStudent
+	raw, _ := json.Marshal(p)
+	owner := &studentOwner{checks: &checks}
+	operation, err := prepareStudent(ctx, raw, studentPin, strings.Repeat("a", 64), root, owner, func(n *seedNetwork) {
+		base := n.box.client.Transport.(studentTransport).base.(*http.Transport)
+		if base.Proxy != nil || !base.DisableKeepAlives {
+			t.Fatal("unexpected proxy or reuse")
 		}
-		return nil
+		base.DialContext = func(c context.Context, network, addr string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(c, network, server.Listener.Addr().String())
+		}
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := n.box.client.Transport.(studentTransport).base.(*http.Transport)
-	if base.Proxy != nil || !base.DisableKeepAlives {
-		t.Fatal("unexpected proxy or reuse")
-	}
-	base.DialContext = func(c context.Context, network, addr string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(c, network, server.Listener.Addr().String())
-	}
-	run := func() (any, error) {
-		return p.seedStudent(ctx, n, strings.NewReader(`{"password":"fixture-password"}`))
+	run := func() (StudentResult, error) {
+		return operation(ctx, strings.NewReader(`{"password":"fixture-password"}`))
 	}
 	result, err := run()
 	if failRevoke {
-		if err == nil || result != nil {
+		if err == nil || result != (StudentResult{}) {
 			t.Fatal("unconfirmed revocation accepted")
 		}
 		paths, _ := filepath.Glob(filepath.Join(root, "*.json"))
@@ -132,15 +129,14 @@ func checkRegistration(t *testing.T, failRevoke bool) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		data := result.(map[string]any)
-		if data["user_id"] != id || data["status"] != "NEW_USER" || data["role"] != "student" || data["reused"] != false || len(data) != 5 {
+		if result != (StudentResult{UserID: id, Role: "student", Status: "NEW_USER", RefreshRevoked: true}) {
 			t.Fatal("wrong result")
 		}
 	}
-	if _, err = run(); !errors.Is(err, errSeedConflict) {
+	if _, err = run(); !errors.Is(err, errStudent) {
 		t.Fatal("replayed seed")
 	}
-	if int(requests.Load()) != len(expected) || checks.Load() != requests.Load()+1 {
+	if int(requests.Load()) != len(expected) || checks.Load() < requests.Load()+2 || owner.calls.Load() != 1 {
 		t.Fatal("request or guard count")
 	}
 }
@@ -186,5 +182,112 @@ func TestStudentDenied(t *testing.T) {
 	r, _ := http.NewRequest("GET", n.box.origin+"/api/v1/message/fixture", nil)
 	if _, err = s.RoundTrip(r); !errors.Is(err, errStudent) {
 		t.Fatal("revoked binding")
+	}
+}
+
+type studentOwner struct {
+	checks *atomic.Int32
+	calls  atomic.Int32
+}
+
+func (o *studentOwner) Check(_ context.Context, binding, plan string) error {
+	o.checks.Add(1)
+	if binding != studentPin || plan != strings.Repeat("a", 64) {
+		return errStudent
+	}
+	return nil
+}
+func (o *studentOwner) Consume(_ context.Context, binding, plan string) error {
+	if o.calls.Add(1) != 1 {
+		return errStudent
+	}
+	return nil
+}
+func TestStudentEntryDenied(t *testing.T) {
+	raw, _ := json.Marshal(studentFixture())
+	owner := &studentOwner{checks: &atomic.Int32{}}
+	ctx := context.Background()
+	pin := strings.Repeat("a", 64)
+	if _, err := PrepareStudent(ctx, append(raw, ' '), studentPin, pin, "", owner); err == nil {
+		t.Fatal("changed input")
+	}
+	if _, err := PrepareStudent(ctx, raw, studentPin, pin, "", nil); err == nil {
+		t.Fatal("missing owner")
+	}
+	if _, err := PrepareStudent(ctx, raw, studentPin, strings.Repeat("b", 64), "", owner); err == nil {
+		t.Fatal("wrong decision")
+	}
+	op, err := PrepareStudent(ctx, raw, studentPin, pin, "", owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner.calls.Store(1)
+	if _, err = op(ctx, strings.NewReader("{}")); err == nil || owner.calls.Load() != 2 {
+		t.Fatal("consumed decision")
+	}
+}
+
+type cancellingStudentOwner struct {
+	*studentOwner
+	cancel context.CancelFunc
+}
+
+func (o *cancellingStudentOwner) Consume(c context.Context, binding, plan string) error {
+	o.cancel()
+	return o.studentOwner.Consume(c, binding, plan)
+}
+
+func TestStudentCancelledDuringConsume(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	raw, _ := json.Marshal(studentFixture())
+	owner := &cancellingStudentOwner{&studentOwner{checks: &atomic.Int32{}}, cancel}
+	root, err := os.MkdirTemp(t.TempDir(), "state-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var requests atomic.Int32
+	op, err := prepareStudent(ctx, raw, studentPin, strings.Repeat("a", 64), root, owner, func(n *seedNetwork) {
+		n.box.client.Transport.(studentTransport).base.(*http.Transport).DialContext = func(context.Context, string, string) (net.Conn, error) {
+			requests.Add(1)
+			return nil, errStudent
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = op(context.Background(), strings.NewReader(`{"password":"fixture-password"}`))
+	if err == nil || owner.calls.Load() != 1 || requests.Load() != 0 {
+		t.Fatal("cancelled owner reached transport")
+	}
+}
+
+func TestStudentConcurrentCopiesShareOneAttempt(t *testing.T) {
+	ctx := context.Background()
+	raw, _ := json.Marshal(studentFixture())
+	owner := &studentOwner{checks: &atomic.Int32{}}
+	// Simulate a decision already consumed in another process. No HTTP is allowed.
+	owner.calls.Store(1)
+	op, err := PrepareStudent(ctx, raw, studentPin, strings.Repeat("a", 64), "", owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := make(chan struct{})
+	done := make(chan error, 16)
+	for i := 0; i < cap(done); i++ {
+		go func(copyOp StudentOperation) {
+			<-start
+			_, err := copyOp(ctx, strings.NewReader("{}"))
+			done <- err
+		}(op)
+	}
+	close(start)
+	for i := 0; i < cap(done); i++ {
+		if !errors.Is(<-done, errStudent) {
+			t.Fatal("unexpected success")
+		}
+	}
+	if owner.calls.Load() != 2 {
+		t.Fatal("multiple claims for one approval")
 	}
 }
