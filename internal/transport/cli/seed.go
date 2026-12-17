@@ -34,8 +34,27 @@ type seedState struct {
 	Previous         []string  `json:"previous_messages,omitempty"`
 }
 
+// Only the TEST build supplies a scoped network. Normal commands use local bindings.
+type seedNetwork struct {
+	gateway  TargetBinding
+	auth     string
+	box      mailbox
+	stateDir string
+}
+type seedNetworkKey struct{}
+
 func seed(ctx context.Context, v values, in io.Reader) (any, error) {
-	target, err := LoadTarget()
+	network, _ := ctx.Value(seedNetworkKey{}).(*seedNetwork)
+	var target TargetBinding
+	var err error
+	if network == nil {
+		target, err = LoadTarget()
+	} else {
+		if v["status"] != "NEW_USER" || v["session-out"] != "" || v["input"] != "" {
+			return nil, errSeedConflict
+		}
+		target = network.gateway
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -58,6 +77,9 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 		return nil, err
 	}
 	root := os.Getenv("DEVCLI_STATE_DIR")
+	if network != nil {
+		root = network.stateDir
+	}
 	st, err := os.Lstat(root)
 	if !filepath.IsAbs(root) || err != nil || !st.IsDir() || st.Mode().Perm()&0077 != 0 {
 		return nil, errors.New("DEVCLI_STATE_DIR must be an existing private absolute directory")
@@ -66,7 +88,11 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 	if !ok || int(owner.Uid) != os.Geteuid() {
 		return nil, errors.New("seed state ownership mismatch")
 	}
-	digest := sha256.Sum256([]byte(target.GatewayURL + "\x00" + target.Mode + "\x00" + target.Namespace + "\x00" + v["key"]))
+	origin := target.GatewayURL
+	if network != nil {
+		origin = target.Namespace
+	} // Stable across IP reassignment.
+	digest := sha256.Sum256([]byte(origin + "\x00" + target.Mode + "\x00" + target.Namespace + "\x00" + v["key"]))
 	opID := hex.EncodeToString(digest[:])
 	path := filepath.Join(root, opID+".json")
 	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW, 0600)
@@ -80,6 +106,9 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 	var state seedState
 	b, err := os.ReadFile(path)
 	existing := err == nil
+	if existing && network != nil {
+		return nil, errSeedConflict
+	}
 	if existing {
 		if json.Unmarshal(b, &state) != nil {
 			return nil, errors.New("corrupt seed checkpoint")
@@ -128,14 +157,21 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 			return nil, err
 		}
 	} else {
-		box, err := openMailbox()
-		if err != nil {
-			return nil, err
-		}
-		if !existing {
-			if _, err = loadBoundTarget("DEVCLI_AUTH_TARGET_FILE", "DEVCLI_AUTH_URL"); err != nil {
+		var box mailbox
+		if network != nil {
+			box = network.box
+		} else {
+			box, err = openMailbox()
+			if err != nil {
 				return nil, err
 			}
+			if !existing {
+				if _, err = loadBoundTarget("DEVCLI_AUTH_TARGET_FILE", "DEVCLI_AUTH_URL"); err != nil {
+					return nil, err
+				}
+			}
+		}
+		if !existing {
 			if desired == "ACTIVE" {
 				if _, err = loadBoundTarget("DEVCLI_ADMIN_TARGET_FILE", "DEVCLI_ADMIN_URL"); err != nil {
 					return nil, err
@@ -150,7 +186,7 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 			if err != nil {
 				return nil, errors.New("invalid password input")
 			}
-			emailDigest := sha256.Sum256([]byte(target.GatewayURL + "\x00" + e))
+			emailDigest := sha256.Sum256([]byte(origin + "\x00" + e))
 			reservation := filepath.Join(root, hex.EncodeToString(emailDigest[:])+".principal")
 			if err = privateOutput(reservation, []byte(opID)); err != nil {
 				owned, readErr := os.ReadFile(reservation)
@@ -279,7 +315,11 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 	reused := state.Stage == "completed"
 	state.Principal = id
 	state.Previous = nil
-	if err = write("completed"); err != nil {
+	stage := "completed"
+	if network != nil {
+		stage = "revoking"
+	}
+	if err = write(stage); err != nil {
 		return nil, err
 	}
 	if v["session-out"] != "" {
@@ -290,6 +330,11 @@ func seed(ctx context.Context, v values, in io.Reader) (any, error) {
 	} else {
 		if _, err = post(ctx, "/revoke", map[string]string{"refresh_token": tokens.Refresh}); err != nil {
 			return nil, errors.New("identity confirmed but temporary login revocation unconfirmed")
+		}
+	}
+	if network != nil {
+		if err = write("completed"); err != nil {
+			return nil, err
 		}
 	}
 	return map[string]any{"operation_id": opID, "user_id": id, "role": "student", "status": profile.Data.Status, "reused": reused}, nil

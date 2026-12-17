@@ -34,3 +34,4 @@ commands:
 
   - {name: external-google-boundary, run: 'AUTH_SMOKE_SERVE_EXTERNAL_ONLY=true go test -tags=integration ./test/integration -run "^TestAuthSmokeServe$" -count=1 -timeout=35m', requires_approval: true, risk: disposable-integration-fixture}
   - {name: cap77-consent-fixture, run: "go run ./cmd/ms-go-auth-cap77-fixture", requires_approval: true, risk: isolated-synthetic-consent-write}
+  - {name: erl-student-unit, run: 'make erl-student-unit', requires_approval: false, risk: synthetic-student-http-only}

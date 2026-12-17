@@ -30,3 +30,14 @@ This repository owns auth architecture and its HTTP, NATS, and database contract
 - [MCP-53 Student browser OAuth read scopes](mcp53-browser-authorize-source.md) — V0 issuer extended to the three existing, independently consented and RBAC-signed Student read scopes. Write scopes remain denied; source tests NOT_RUN for this extension.
 - [MCP-53 private learning scope ceiling](mcp53-private-learning-scopes.md) — distinct default-OFF `knowledge:read` and `lessons:read`, no automatic grants or runtime activation.
 
+
+### Student в изолированном TEST
+
+`make erl-student-unit` проверяет транспорт сборки `erl_student_test`
+на локальном HTTP-сервере. Сценарий `erl-student.v1` использует логику
+`user seed` только для создания student со статусом NEW_USER. В обычном CLI
+остаются адреса loopback. У транспорта нет параметров CLI для передачи
+адресов или запуска на стенде. Сверка плана не заменяет решение владельца.
+До подключения защищённого исполнителя доступна только проверка на фикстурах.
+При существующей контрольной точке автоматический повтор запрещён.
+Состояние revoking требует сверки отзыва сеанса без повторной регистрации.
