@@ -117,7 +117,7 @@ func TestSignedOwnerAdmission(t *testing.T) {
 					t.Fatalf("unexpected owner result %s calls=%d", got, calls)
 				}
 			default:
-				if got != string(Unknown) || e != denied {
+				if got != string(Unknown) || e != errDenied {
 					t.Fatal("unconfirmed read exposed state")
 				}
 				if name == "after-read" || name == "lease-lost" {

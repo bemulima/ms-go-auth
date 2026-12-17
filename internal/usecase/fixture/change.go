@@ -71,23 +71,23 @@ type Writer struct {
 
 func (a *AdmissionReader) BindWriter(peer ed25519.PublicKey, decisions Decisions) (*Writer, error) {
 	if a == nil || a.current == nil || decisions == nil || len(peer) != 32 || bytes.Equal(peer, a.ownerKey) || bytes.Equal(peer, a.inspector.public) || [32]byte(peer) == [32]byte{} || [32]byte(peer) == [32]byte{1} {
-		return nil, denied
+		return nil, errDenied
 	}
 	return &Writer{a, bytes.Clone(peer), decisions}, nil
 }
 
 func (w *Writer) Prepare(ctx context.Context, raw, sig []byte, lease, fixtureKey, email string, file []byte) (Change, error) {
 	if w == nil || w.reader == nil || len(raw) > 1024 || len(sig) != 64 {
-		return Change{}, denied
+		return Change{}, errDenied
 	}
 	raw, sig = bytes.Clone(raw), bytes.Clone(sig)
 	var g Grant
 	if json.Unmarshal(raw, &g) != nil || (g.Action != "seed") {
-		return Change{}, denied
+		return Change{}, errDenied
 	}
 	password, e := parsePasswordFile(file)
 	if e != nil {
-		return Change{}, denied
+		return Change{}, errDenied
 	}
 	defer clear(password)
 	a := w.reader
@@ -95,18 +95,18 @@ func (w *Writer) Prepare(ctx context.Context, raw, sig []byte, lease, fixtureKey
 	before, after, want := "ABSENT", "NEW_USER", Absent
 
 	if err != nil || state != string(want) {
-		return Change{}, denied
+		return Change{}, errDenied
 	}
 	id := digest(raw)
 	r, _, _, err := w.decisions(ctx, id)
 	if err != nil || r.Target == nil || digest(file) != r.Password || !validHex(r.Variables, 64) || !validHex(r.Password, 64) || !uuid.MatchString(r.Principal) || strings.Trim(r.Principal, "0-") == "" ||
 		!uuid.MatchString(r.Operation) || strings.Trim(r.Operation, "0-") == "" || r.Operation == r.Principal || !validHex(r.ProofFingerprint, 64) {
-		return Change{}, denied
+		return Change{}, errDenied
 	}
 	d := decision{"fixture.change.v1", lease, digest(a.inspector.public), r.Variables, r.Password, before, after, g}
 	approval, err := approvalBytes(g, lease, a.inspector.public)
 	if err != nil {
-		return Change{}, denied
+		return Change{}, errDenied
 	}
 	check := func(c context.Context) bool {
 		if ctx.Err() != nil || c.Err() != nil {
@@ -120,7 +120,7 @@ func (w *Writer) Prepare(ctx context.Context, raw, sig []byte, lease, fixtureKey
 		return e == nil && current == r && ed25519.Verify(a.ownerKey, d.message("ms-go-auth"), auth) && ed25519.Verify(w.peer, d.message("ms-go-user"), user) && a.inspector.current(c, g) && ctx.Err() == nil
 	}
 	if !check(ctx) {
-		return Change{}, denied
+		return Change{}, errDenied
 	}
 	return Change{g, r, id, email, lease, check}, nil
 }
@@ -129,12 +129,12 @@ func parsePasswordFile(file []byte) ([]byte, error) {
 		Password string `json:"password"`
 	}
 	if len(file) > 4096 || json.Unmarshal(file, &record) != nil {
-		return nil, denied
+		return nil, errDenied
 	}
 	canonical, e := json.Marshal(record)
 	defer clear(canonical)
 	if e != nil || !bytes.Equal(bytes.TrimSpace(file), canonical) || len(record.Password) < 8 || len(record.Password) > 72 || strings.ContainsRune(record.Password, 0) {
-		return nil, denied
+		return nil, errDenied
 	}
 	return []byte(record.Password), nil
 }
@@ -143,7 +143,7 @@ func parsePasswordFile(file []byte) ([]byte, error) {
 // The caller clears the returned bytes after the receipt comparison.
 func (c Change) Credential(file []byte) ([]byte, error) {
 	if len(file) > 4096 || digest(file) != c.reviewed.Password {
-		return nil, denied
+		return nil, errDenied
 	}
 	return parsePasswordFile(file)
 }

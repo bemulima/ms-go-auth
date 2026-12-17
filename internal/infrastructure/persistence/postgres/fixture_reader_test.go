@@ -135,7 +135,11 @@ func TestFixtureReader(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := sql.OpenDB(tc.f)
-			defer db.Close()
+			defer func() {
+				if err := db.Close(); err != nil {
+					t.Error(err)
+				}
+			}()
 			gdb, err := gorm.Open(postgres.New(postgres.Config{Conn: db}), &gorm.Config{DisableAutomaticPing: true})
 			if err != nil {
 				t.Fatal(err)
@@ -166,7 +170,11 @@ func TestFixtureReader(t *testing.T) {
 func TestSignedAdmissionUsesReadOnlySnapshot(t *testing.T) {
 	f := &fixtureDriver{}
 	db := sql.OpenDB(f)
-	defer db.Close()
+	defer func() {
+		if err := db.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	conn, err := gorm.Open(postgres.New(postgres.Config{Conn: db}), &gorm.Config{DisableAutomaticPing: true})
 	if err != nil {
 		t.Fatal(err)

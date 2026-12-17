@@ -14,7 +14,11 @@ import (
 func TestFixtureInspectorCompositionIsInert(t *testing.T) {
 	f := &compositionSQL{}
 	pool := sql.OpenDB(compositionConnector{fixture: f})
-	defer pool.Close()
+	defer func() {
+		if err := pool.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
 	db, err := gorm.Open(postgres.New(postgres.Config{Conn: pool}), &gorm.Config{DisableAutomaticPing: true})
 	if err != nil {
 		t.Fatal(err)

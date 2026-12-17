@@ -26,11 +26,11 @@ type AdmissionReader struct {
 func (i *Inspector) BindAdmission(ownerKey ed25519.PublicKey, current CurrentApproval) (*AdmissionReader, error) {
 	if i == nil || i.now == nil || i.guard == nil || len(i.public) != ed25519.PublicKeySize || current == nil ||
 		len(ownerKey) != ed25519.PublicKeySize || bytes.Equal(ownerKey, i.public) {
-		return nil, denied
+		return nil, errDenied
 	}
 	point := [ed25519.PublicKeySize]byte(ownerKey)
 	if point == [ed25519.PublicKeySize]byte{} || point == [ed25519.PublicKeySize]byte{1} {
-		return nil, denied
+		return nil, errDenied
 	}
 	return &AdmissionReader{inspector: *i, ownerKey: bytes.Clone(ownerKey), current: current}, nil
 }
@@ -47,7 +47,7 @@ func approvalBytes(g Grant, lease string, signer ed25519.PublicKey) ([]byte, err
 	case "activate":
 		permission, before = "student.activate", "NEW_USER"
 	default:
-		return nil, denied
+		return nil, errDenied
 	}
 	return json.Marshal(struct {
 		Schema     string `json:"schema"`
@@ -65,10 +65,10 @@ func approvalBytes(g Grant, lease string, signer ed25519.PublicKey) ([]byte, err
 func (a *AdmissionReader) Read(ctx context.Context, raw, signature []byte, lease, key, email string, password []byte) (string, error) {
 	if a == nil || a.current == nil || ctx == nil || ctx.Err() != nil || !validHex(lease, 64) ||
 		len(raw) == 0 || len(raw) > 1024 || len(signature) != ed25519.SignatureSize {
-		return string(Unknown), denied
+		return string(Unknown), errDenied
 	}
 	if _, ok := ctx.Deadline(); !ok {
-		return string(Unknown), denied
+		return string(Unknown), errDenied
 	}
 	raw, signature = bytes.Clone(raw), bytes.Clone(signature)
 	defer clear(raw)
@@ -76,15 +76,15 @@ func (a *AdmissionReader) Read(ctx context.Context, raw, signature []byte, lease
 	i := a.inspector
 	var g Grant
 	if !ed25519.Verify(i.public, raw, signature) || json.Unmarshal(raw, &g) != nil {
-		return string(Unknown), denied
+		return string(Unknown), errDenied
 	}
 	canonical, err := json.Marshal(g)
 	if err != nil || !bytes.Equal(raw, canonical) {
-		return string(Unknown), denied
+		return string(Unknown), errDenied
 	}
 	expected, err := approvalBytes(g, lease, i.public)
 	if err != nil {
-		return string(Unknown), denied
+		return string(Unknown), errDenied
 	}
 
 	// Apply the same checks to every guard call of this one inspection, including
@@ -93,12 +93,12 @@ func (a *AdmissionReader) Read(ctx context.Context, raw, signature []byte, lease
 	i.guard = func(c context.Context) (Observation, error) {
 		obs, err := guard(c)
 		if err != nil || c.Err() != nil || obs.Scope != g.Scope || obs.Tier != "TEST" || obs.Role != "student" || !obs.Isolated || !obs.DataReady {
-			return Observation{}, denied
+			return Observation{}, errDenied
 		}
 		held, sig, err := a.current(c)
 		if err != nil || c.Err() != nil || held != lease || len(sig) != ed25519.SignatureSize ||
 			!ed25519.Verify(a.ownerKey, expected, sig) {
-			return Observation{}, denied
+			return Observation{}, errDenied
 		}
 		return obs, nil
 	}

@@ -15,7 +15,7 @@ type fixtureReader struct{ db *gorm.DB }
 // NewFixtureReader takes the reviewed owner pool. A nested transaction would
 // inherit its parent's isolation and write permissions, so do not accept one.
 func NewFixtureReader(db *gorm.DB) (domain.FixtureReader, error) {
-	if db == nil || db.Config == nil || db.Error != nil || db.DryRun || db.Statement == nil || db.Dialector == nil || db.Dialector.Name() != "postgres" {
+	if db == nil || db.Config == nil || db.Error != nil || db.DryRun || db.Statement == nil || db.Dialector == nil || db.Name() != "postgres" {
 		return nil, domain.ErrFixtureUnavailable
 	}
 	if pool, ok := db.Statement.ConnPool.(*sql.DB); !ok || pool == nil {

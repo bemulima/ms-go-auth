@@ -67,7 +67,7 @@ type Inspector struct {
 }
 
 var (
-	denied       = errors.New("fixture inspection denied")
+	errDenied    = errors.New("fixture inspection denied")
 	namespace    = regexp.MustCompile(`^erl-[a-z0-9-]{1,59}$`)
 	seedKey      = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}$`)
 	emailPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._+-]{0,63}@[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.(?:test|invalid)$`)
@@ -79,11 +79,11 @@ var (
 // Never source this key from a request, local checkpoint or grant.
 func NewInspector(public ed25519.PublicKey, guard Guard, reader domain.FixtureReader) (*Inspector, error) {
 	if len(public) != ed25519.PublicKeySize || guard == nil || reader == nil {
-		return nil, denied
+		return nil, errDenied
 	}
 	point := [ed25519.PublicKeySize]byte(public)
 	if point == [ed25519.PublicKeySize]byte{} || point == [ed25519.PublicKeySize]byte{1} {
-		return nil, denied
+		return nil, errDenied
 	}
 	return &Inspector{public: bytes.Clone(public), guard: guard, reader: reader, now: time.Now}, nil
 }
@@ -126,31 +126,31 @@ func (i *Inspector) current(ctx context.Context, g Grant) bool {
 func (i *Inspector) Inspect(ctx context.Context, g Grant, signature []byte, key, email string, password []byte) (State, error) {
 	if i == nil || i.now == nil || ctx == nil || ctx.Err() != nil || !g.valid(key, email) ||
 		len(password) < 8 || len(password) > 72 || !utf8.Valid(password) || bytes.IndexByte(password, 0) >= 0 {
-		return Unknown, denied
+		return Unknown, errDenied
 	}
 	now := i.now()
 	if _, ok := ctx.Deadline(); !ok || now.Unix() < g.IssuedAt || now.Unix() >= g.ExpiresAt {
-		return Unknown, denied
+		return Unknown, errDenied
 	}
 	signed, err := json.Marshal(g)
 	if err != nil || !ed25519.Verify(i.public, signed, signature) {
-		return Unknown, denied
+		return Unknown, errDenied
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Unix(g.ExpiresAt, 0).Sub(now))
 	defer cancel()
 	if !i.current(ctx, g) {
-		return Unknown, denied
+		return Unknown, errDenied
 	}
 	account, err := i.reader.ReadFixture(ctx, email)
 	if ctx.Err() != nil {
-		return Unknown, denied
+		return Unknown, errDenied
 	}
 	state := classify(g, email, password, account, err)
 	if !i.current(ctx, g) {
-		return Unknown, denied
+		return Unknown, errDenied
 	}
 	if state != Absent && state != Present {
-		return state, denied
+		return state, errDenied
 	}
 	return state, nil
 }
