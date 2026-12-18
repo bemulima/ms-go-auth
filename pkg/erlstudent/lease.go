@@ -62,6 +62,12 @@ func (a *API) Serve(ctx context.Context, listener *net.UnixListener) error {
 	for ctx.Err() == nil {
 		conn, err := listener.AcceptUnix()
 		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if timeout, ok := err.(net.Error); ok && timeout.Timeout() && !time.Now().Before(end) {
+				return context.DeadlineExceeded
+			}
 			return denied
 		}
 		call, cancel := context.WithTimeout(ctx, 5*time.Second)
