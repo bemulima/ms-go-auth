@@ -152,7 +152,11 @@ func New(ctx context.Context) (*App, error) {
 		return nil, err
 	}
 	permissionClient := natsadapter.NewRBACPermissionClient(nc, cfg.NATSCheckPermissionSubject, cfg.RBACPermissionDecisionPublicKey)
-	reviewerIssuer, err := usecase.NewKnowledgeReviewerTokenIssuer(cfg.JWTIssuer, cfg.JWTPrivateKey, cfg.JWTPublicKey, permissionClient)
+	// Reviewer assertions require a separate key pair, never the web session key.
+	if (cfg.ReviewerPrivateKey == "") != (cfg.ReviewerPublicKey == "") {
+		return nil, fmt.Errorf("incomplete reviewer key pair")
+	}
+	reviewerIssuer, err := usecase.NewKnowledgeReviewerTokenIssuer(cfg.JWTIssuer, cfg.ReviewerPrivateKey, cfg.ReviewerPublicKey, permissionClient)
 	if err != nil {
 		return nil, err
 	}

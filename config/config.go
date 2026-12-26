@@ -57,6 +57,8 @@ type Config struct {
 	RefreshTTL    time.Duration `env:"AUTH_JWT_REFRESH_TTL" envDefault:"720h"`
 
 	RBACSignupPrivateKey            string `env:"AUTH_RBAC_SIGNUP_PRIVATE_KEY"`
+	ReviewerPrivateKey              string `env:"AUTH_REVIEWER_PRIVATE_KEY"`
+	ReviewerPublicKey               string `env:"AUTH_REVIEWER_PUBLIC_KEY"`
 	RBACPermissionDecisionPublicKey string `env:"AUTH_RBAC_PERMISSION_DECISION_PUBLIC_KEY"`
 
 	// The external MCP issuer is opt-in and separate from frontend JWTs.
