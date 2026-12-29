@@ -24,7 +24,7 @@ func Connect(ctx context.Context, cfg ConnectionConfig) (*Client, error) {
 	if cfg.RequestTimeout <= 0 {
 		cfg.RequestTimeout = 3 * time.Second
 	}
-	conn, err := driver.Connect(ctx, driver.NetDialer{Address: cfg.Address, User: cfg.User, Password: cfg.Password}, driver.Opts{Timeout: cfg.RequestTimeout, Concurrency: 32})
+	conn, err := driver.Connect(ctx, driver.NetDialer{Address: cfg.Address, User: cfg.User, Password: cfg.Password}, connectionOptions(cfg.RequestTimeout))
 	if err != nil {
 		return nil, errUnavailable
 	}
@@ -61,4 +61,10 @@ func (c *Client) Execute(ctx context.Context, action string, args []interface{})
 		return nil, errUnavailable
 	}
 	return data, nil
+}
+
+// Restore the transport after a dropped socket. Never replay a verification
+// call here: its result can be lost after the code or grant was consumed.
+func connectionOptions(timeout time.Duration) driver.Opts {
+	return driver.Opts{Timeout: timeout, Concurrency: 32, Reconnect: 2 * time.Second}
 }
